@@ -1,0 +1,154 @@
+menu "LoRa Chat Configuration"
+
+    comment "All devices that should talk to each other need identical LoRa settings"
+
+    config LORACHAT_FREQ_KHZ
+        int "LoRa frequency (kHz)"
+        range 860000 930000
+        default 866000
+        help
+            Centre frequency in kHz. The board's RF front end is tuned for 863-928 MHz.
+            Use a frequency that is legal where you operate, e.g.
+              EU868 : 868100 (or 866000 inside the 865-868 MHz sub-band)
+              IN865 : 865063 / 865403 / 865985
+              US915 / AU915 : 915000 / 916800
+            866000 is inside both the EU 865-868 MHz SRD band and India's 865-867 MHz band.
+
+    config LORACHAT_TX_POWER_DBM
+        int "TX power (dBm)"
+        range -9 22
+        default 14
+        help
+            SX1262 output power. 14 dBm (25 mW) is the usual EU/IN SRD limit.
+            The SX1262 supports up to +22 dBm where regulations allow.
+
+    config LORACHAT_LORA_SF
+        int "Default spreading factor (7-12)"
+        range 7 12
+        default 9
+        help
+            Higher SF = longer range but slower. SF9 at 125 kHz sends a 100-byte
+            message in roughly 0.6 s.
+
+            Used until another setting is applied on the web page. That one is saved on
+            the board and wins over this default, even after flashing a new build.
+
+    choice LORACHAT_LORA_BW
+        prompt "Default bandwidth"
+        default LORACHAT_LORA_BW_125
+        help
+            Lower bandwidth = longer range but slower. Used until another setting is
+            applied on the web page, like the default spreading factor.
+
+        config LORACHAT_LORA_BW_62
+            bool "62.5 kHz"
+        config LORACHAT_LORA_BW_125
+            bool "125 kHz"
+        config LORACHAT_LORA_BW_250
+            bool "250 kHz"
+        config LORACHAT_LORA_BW_500
+            bool "500 kHz"
+    endchoice
+
+    config LORACHAT_LORA_BW_HZ
+        int
+        default 62500 if LORACHAT_LORA_BW_62
+        default 125000 if LORACHAT_LORA_BW_125
+        default 250000 if LORACHAT_LORA_BW_250
+        default 500000 if LORACHAT_LORA_BW_500
+
+    config LORACHAT_LORA_CR
+        int "Coding rate denominator (4/x)"
+        range 5 8
+        default 5
+
+    config LORACHAT_REMOTE_LORA_CFG
+        bool "Follow LoRa settings changes made on other boards"
+        default y
+        help
+            When someone changes the spreading factor or bandwidth on one board, that board
+            can take all boards nearby along so that they keep hearing each other.
+            Such requests are not authenticated, like all LoRa Chat traffic. If this is
+            disabled, the settings of this board only change on its own web page.
+
+    menu "Range estimate (web page only, does not affect the radio)"
+
+        config LORACHAT_ANT_GAIN_DBI
+            int "Antenna gain (dBi)"
+            range -10 15
+            default 2
+            help
+                Gain of the LoRa antenna; both ends are assumed to use the same one.
+
+        config LORACHAT_ANT_HEIGHT_CM
+            int "Antenna height above ground (cm)"
+            range 20 10000
+            default 150
+            help
+                Height at both ends. 150 is a hand-held board. Doubling the height
+                doubles the estimated range.
+
+        config LORACHAT_FADE_MARGIN_DB
+            int "Fade margin (dB)"
+            range 0 40
+            default 12
+            help
+                Signal reserve for fading, antenna mismatch, orientation and body losses.
+                12 dB makes the estimate for SF9 / 125 kHz / 14 dBm (3.7 km) agree with
+                the 3-4 km measured in the field. To calibrate for another site, raise
+                the value if you measure less than estimated and lower it if you measure more.
+
+    endmenu
+
+    config LORACHAT_SYNC_WORD
+        hex "LoRa sync word"
+        range 0x00 0xFF
+        default 0x12
+        help
+            0x12 is the conventional "private network" sync word. Devices with a
+            different sync word will not hear each other - use this to separate groups.
+
+    config LORACHAT_MAX_RETRIES
+        int "Retransmissions when no ACK is received"
+        range 0 5
+        default 2
+
+    config LORACHAT_HELLO_INTERVAL_S
+        int "Presence beacon interval (seconds, 0 = off)"
+        range 0 3600
+        default 60
+        help
+            A tiny HELLO packet lets other devices list this node as "nearby"
+            even before anyone sends a message.
+
+    config LORACHAT_AP_SSID_PREFIX
+        string "Wi-Fi AP SSID prefix"
+        default "LoRaChat-"
+        help
+            The last 4 hex digits of the chip MAC are appended, e.g. LoRaChat-1A2B.
+
+    config LORACHAT_AP_PASSWORD
+        string "Wi-Fi AP password (empty = open network)"
+        default "lorachat"
+        help
+            WPA2 password, minimum 8 characters. Leave empty for an open network.
+
+    config LORACHAT_AP_CHANNEL
+        int "Wi-Fi AP channel"
+        range 1 13
+        default 6
+
+    config LORACHAT_AP_MAX_CLIENTS
+        int "Max phones per device"
+        range 1 10
+        default 4
+
+    config LORACHAT_CAPTIVE_PORTAL
+        bool "Captive portal (DNS redirect so the chat page pops up automatically)"
+        default y
+
+    config LORACHAT_OLED
+        bool "Use the on-board 0.96\" OLED"
+        default y
+
+endmenu

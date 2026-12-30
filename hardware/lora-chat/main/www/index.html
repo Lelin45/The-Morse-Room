@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#0f766e">
+<title>LoRa Chat</title>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--fg:#15191e;--mute:#66707c;--line:#dde2e8;--me:#0f766e;--meFg:#fff;--them:#fff;--ok:#15803d;--warn:#b45309;--bad:#c2261d;--acc:#0f766e}
+@media (prefers-color-scheme:dark){:root{--bg:#0c1014;--card:#151b22;--fg:#e4e9ee;--mute:#8d98a5;--line:#28313b;--me:#0f766e;--them:#1b232c;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--acc:#2dd4bf}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;-webkit-text-size-adjust:100%}
+button,input,textarea{font:inherit;color:inherit}
+header{flex:none;background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px calc(10px) ;padding-top:max(10px,env(safe-area-inset-top))}
+.bar{display:flex;align-items:center;gap:10px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute);flex:none}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.ttl{flex:1;min-width:0}
+.ttl b{display:block;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sub{display:block;margin-top:4px;color:var(--mute);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn{border:1px solid var(--line);background:transparent;border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer;white-space:nowrap}
+.btn[aria-expanded=true]{border-color:var(--acc)}
+#lb{font-weight:600;font-variant-numeric:tabular-nums}
+#info{margin-top:10px;font-size:13px}
+#info[hidden]{display:none}
+.grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
+.grid dt{color:var(--mute)}.grid dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#info h4,#cfg h4{margin:10px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+#cfg{margin-top:10px;font-size:13px;max-height:min(66vh,calc(100vh - 190px));overflow-y:auto;padding-right:6px;-webkit-overflow-scrolling:touch}
+#cfg[hidden]{display:none}
+#cfg p{margin:0 0 8px}
+#now{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:8px;padding:7px 10px;margin-bottom:10px}
+#now.busy{border-left-color:var(--warn)}#now.bad{border-left-color:var(--bad)}
+#now b{display:block;font-size:15px}#now small{display:block;color:var(--mute);font-size:12px}
+.note{color:var(--mute);font-size:12px}
+.mx{width:100%;border-collapse:separate;border-spacing:3px;table-layout:fixed;margin:0 0 6px}
+.mx th{font-size:12px;font-weight:600;color:var(--mute);padding:2px 0}
+.mx th:first-child{width:42px;text-align:left}
+.mx td{padding:0}
+.mx label{position:relative;display:block;cursor:pointer}
+.mx input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.mx span{display:block;border:1px solid var(--line);border-radius:8px;padding:5px 2px;text-align:center;line-height:1.25}
+.mx b{display:block;font-size:14px;font-variant-numeric:tabular-nums}
+.mx small{display:block;font-size:11px;color:var(--mute);white-space:nowrap}
+.mx .act{border:2px solid var(--ok);padding:4px 1px}
+.mx .act small{color:var(--ok);font-weight:600}
+.mx input:checked+span{background:var(--me);border-color:var(--me);color:#fff}
+.mx input:checked+span small{color:rgba(255,255,255,.85)}
+.mx input:focus-visible+span{outline:2px solid var(--acc);outline-offset:1px}
+.mx input:disabled+span{opacity:.55}
+#pick b{font-size:14px}
+.chk{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;cursor:pointer}
+.chk input{margin:2px 0 0;flex:none;width:16px;height:16px;accent-color:var(--me)}
+#ap{width:100%;border:0;border-radius:10px;background:var(--me);color:#fff;padding:10px;font-weight:600;cursor:pointer}
+#ap:disabled{opacity:.5;cursor:default}
+#res{margin:8px 0 0!important;font-weight:600}
+#res:empty{display:none}
+#res.ok{color:var(--ok)}#res.bad{color:var(--bad)}#res.busy{color:var(--warn)}
+#peers{list-style:none;margin:0;padding:0}
+#peers li{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px solid var(--line)}
+#peers li:first-child{border-top:0}
+#peers span{color:var(--mute);white-space:nowrap}
+main{flex:1;overflow-y:auto;padding:12px 10px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
+.empty{margin:auto;text-align:center;color:var(--mute);max-width:280px}
+.m{max-width:82%;padding:7px 11px 6px;border-radius:14px;background:var(--them);border:1px solid var(--line);align-self:flex-start;box-shadow:0 1px 1px rgba(0,0,0,.04)}
+.m.out{align-self:flex-end;background:var(--me);color:var(--meFg);border-color:transparent}
+.who{font-size:12.5px;font-weight:600;color:var(--acc);margin-bottom:1px}
+.out .who{color:rgba(255,255,255,.85)}
+.who span{font-weight:400;opacity:.75}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere}
+.ft{font-size:11.5px;color:var(--mute);margin-top:3px;text-align:right;font-variant-numeric:tabular-nums}
+.out .ft{color:rgba(255,255,255,.8)}
+.ft .bad{color:#ffd2cc;font-weight:600}
+.day{align-self:center;font-size:12px;color:var(--mute);padding:2px 10px}
+form{background:var(--card);border-top:1px solid var(--line);padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.row{display:flex;gap:8px;align-items:flex-end}
+#name{width:100%;border:0;background:transparent;font-size:13px;color:var(--mute);padding:2px 4px 6px;outline:none}
+#t{flex:1;resize:none;border:1px solid var(--line);border-radius:20px;padding:9px 14px;background:var(--bg);max-height:120px;outline:none;line-height:1.35;overflow-y:hidden}
+#t:focus{border-color:var(--acc)}
+#sb{border:0;border-radius:20px;background:var(--me);color:#fff;padding:9px 16px;font-weight:600;cursor:pointer}
+#sb:disabled{opacity:.5}
+#cnt{font-size:11px;color:var(--mute);text-align:right;padding:3px 6px 0}
+#cnt.over{color:var(--bad)}
+#toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;max-width:90%;display:none}
+#toast.ok{background:var(--me)}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <span id="dot" class="dot"></span>
+    <div class="ttl"><b id="ssid">LoRa Chat</b></div>
+    <button id="lb" class="btn" type="button" aria-expanded="false" aria-controls="cfg" title="Active LoRa settings - tap to change" hidden></button>
+    <button id="ib" class="btn" type="button" aria-expanded="false" aria-controls="info">Status</button>
+  </div>
+  <small id="sub">Connecting to device…</small>
+  <section id="cfg" hidden>
+    <div id="now"></div>
+    <h4>Spreading factor and bandwidth</h4>
+    <p>Each box shows the <b>estimated line-of-sight range</b> (theoretical, not a guaranteed field range) and the time a short message is on the air.</p>
+    <table class="mx" id="mx"></table>
+    <p class="note" id="model"></p>
+    <p id="pick"></p>
+    <label class="chk" id="syl"><input type="checkbox" id="sy" checked><span id="syt"></span></label>
+    <button id="ap" type="button" disabled>Apply and save</button>
+    <p id="res" role="status"></p>
+  </section>
+  <section id="info" hidden>
+    <dl class="grid" id="stats"></dl>
+    <h4>Devices heard over LoRa</h4>
+    <ul id="peers"></ul>
+  </section>
+</header>
+<main id="log" aria-live="polite"><p class="empty" id="empty">No messages yet.<br>Anything you send is broadcast over LoRa to every LoRa Chat device in range.</p></main>
+<form id="f" autocomplete="off">
+  <input id="name" maxlength="32" placeholder="Your name (tap to set)" aria-label="Your name">
+  <div class="row">
+    <textarea id="t" rows="1" placeholder="Message" aria-label="Message"></textarea>
+    <button id="sb" type="submit">Send</button>
+  </div>
+  <div id="cnt">0 / 200</div>
+</form>
+<div id="toast" role="alert"></div>
+<script>
+(function(){
+"use strict";
+var $=function(i){return document.getElementById(i)};
+var MAXT=200,MAXN=16,enc=new TextEncoder();
+var rev=0,st=null,msgs={},node=null,busy=false,fails=0,lastUp=0,openInfo=false,openCfg=false;
+
+function bytes(s){return enc.encode(s).length}
+function clip(s,n){var a=Array.from(s);while(a.length&&bytes(a.join(""))>n)a.pop();return a.join("")}
+function store(k,v){try{v===undefined?0:localStorage.setItem(k,v);return localStorage.getItem(k)}catch(e){return null}}
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function ago(ms){var s=Math.round(ms/1000);if(s<60)return s+" s ago";if(s<3600)return Math.round(s/60)+" min ago";return Math.round(s/3600)+" h ago"}
+function dur(ms){var s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return(h?h+"h ":"")+m+"m "+(s%60)+"s"}
+function hhmm(d){return d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}
+function snr(x){return(x/4).toFixed(1)}
+
+var toastT;
+function toast(msg,ok){var t=$("toast");t.textContent=msg;t.className=ok?"ok":"";t.style.display="block";clearTimeout(toastT);toastT=setTimeout(function(){t.style.display="none"},4000)}
+
+/* ---------- name ---------- */
+var nameIn=$("name");
+nameIn.value=store("lc_name")||"";
+nameIn.addEventListener("change",function(){nameIn.value=clip(nameIn.value.trim(),MAXN);store("lc_name",nameIn.value)});
+
+/* ---------- status ---------- */
+function panels(info,cfg){
+  openInfo=info;openCfg=cfg;$("info").hidden=!info;$("cfg").hidden=!cfg;
+  $("ib").setAttribute("aria-expanded",info);$("lb").setAttribute("aria-expanded",cfg);
+  if(st){if(info)stats();if(cfg)openLora()}
+}
+$("ib").onclick=function(){panels(!openInfo,false)};
+$("lb").onclick=function(){panels(false,!openCfg)};
+
+function header(online){
+  var dot=$("dot"),sub=$("sub");
+  if(!online){dot.className="dot bad";sub.textContent=fails>2?"Device unreachable – check the Wi-Fi connection":"Reconnecting…";return}
+  $("ssid").textContent=st.ssid;
+  var r=st.radio,np=st.peers.length;
+  $("lb").hidden=false;$("lb").textContent="SF"+r.sf+" · "+khz(r.bw)+" kHz";
+  if(!r.ok){dot.className="dot bad";sub.textContent="LoRa radio error ("+r.state+") – messages cannot be sent";return}
+  if(st.cfg.phase!=="idle"){dot.className="dot warn";sub.textContent=progress(st.cfg);return}
+  dot.className="dot "+(r.state==="tx"?"warn":"ok");
+  sub.textContent=(r.state==="tx"?"Transmitting… · ":"LoRa listening · ")+np+(np===1?" device":" devices")+" nearby · "+(r.freq/1e6).toFixed(3)+" MHz"+(st.q?" · "+st.q+" queued":"");
+}
+
+function stats(){
+  var r=st.radio,c=st.cnt,L=st.last,rows=[
+    ["Device",st.ssid+" (node "+st.node+")"],
+    ["LoRa",r.ok?(r.state==="tx"?"transmitting":"OK, listening"):"ERROR ("+r.state+")"],
+    ["Radio",(r.freq/1e6).toFixed(3)+" MHz · SF"+r.sf+" · BW "+khz(r.bw)+" kHz · CR 4/"+r.cr+" · "+r.pwr+" dBm"],
+    ["Packets","TX "+c.tx+(c.txf?" ("+c.txf+" failed)":"")+" · RX "+c.rx],
+    ["Rejected","CRC "+c.crc+" · invalid "+c.bad+" · duplicate "+c.dup],
+    ["ACKs","sent "+c.ackt+" · received "+c.ackr+" · channel busy "+c.busy],
+    ["Last RX",L?L.rssi+" dBm · SNR "+snr(L.snr4)+" dB · "+ago(L.ago):"nothing yet"],
+    ["Wi-Fi",st.wifi+" phone"+(st.wifi===1?"":"s")+" connected"],
+    ["Uptime",dur(st.up)]];
+  var dl=$("stats");dl.textContent="";
+  rows.forEach(function(r){dl.appendChild(el("dt",null,r[0]));dl.appendChild(el("dd",null,r[1]))});
+  var ul=$("peers");ul.textContent="";
+  if(!st.peers.length)ul.appendChild(el("li",null,"None heard on the current LoRa settings yet."+(r.hello?" Devices appear when they transmit (beacon every ~"+r.hello+" s).":"")));
+  st.peers.sort(function(a,b){return a.ago-b.ago}).forEach(function(p){
+    var li=el("li");li.appendChild(el("b",null,"#"+p.sid+(p.name?" · "+p.name:"")));
+    li.appendChild(el("span",null,p.rssi+" dBm · "+snr(p.snr4)+" dB · "+ago(p.ago)));ul.appendChild(li)});
+}
+
+/* ---------- LoRa settings ---------- */
+var lora=null,sel=null,cfgCount=null,loading=false;
+function khz(bw){return String(bw/1000)}
+function mode(o){return"SF"+o.sf+" · "+khz(o.bw)+" kHz"}
+function km(m){return(m/1000).toFixed(1)+" km"}
+function sec(ms){return ms<950?Math.max(10,Math.round(ms/10)*10)+" ms":(ms/1000).toFixed(ms<9950?1:0)+" s"}
+function opt(sf,bw){return lora&&lora.opts.filter(function(o){return o.sf===sf&&o.bw===bw})[0]||null}
+function boards(n){return n+(n===1?" board":" boards")}
+function mine(c){return c.by===st.node}
+
+function progress(c){
+  var s=Math.ceil(c.left/1000),left=c.left?" in "+s+" s":"";
+  if(c.phase==="announcing")return c.exp?"Asking nearby boards to use "+mode(c)+": "+c.ack+" of "+c.exp+" confirmed"+(c.left?", switching"+left:""):"Changing to "+mode(c)+"…";
+  if(c.phase==="scheduled")return"#"+c.by.slice(4)+" is switching all boards to "+mode(c)+left;
+  return mine(c)?"Checking the link on "+mode(c)+": "+c.ack+" of "+boards(c.exp)+" reached":"Checking the link on "+mode(c)+"…";
+}
+function outcome(c){
+  var by=mine(c)?"":" by #"+c.by.slice(4),sv=c.saved?"Saved.":"It could not be saved and will be lost at the next restart.";
+  switch(c.res){
+  case"local":return[c.saved,mode(c)+" is active on this board only. "+sv+" Boards on other settings cannot hear it."];
+  case"synced":return[c.saved,"Changed to "+mode(c)+(by||" on this board and "+boards(c.exp)+" nearby")+". "+sv];
+  case"notconfirmed":return[false,mine(c)?"Nothing changed: "+(c.exp-c.ack)+" of "+boards(c.exp)+" nearby did not confirm (#"+c.miss+"). Try again, or untick the option above and change each board on its own page.":"Nothing changed: not every board confirmed the switch to "+mode(c)+" requested"+by+"."];
+  case"reverted":return[false,mode(c)+(by?", requested"+by+",":"")+" did not work"+(mine(c)?": #"+c.miss+" could not be reached. It probably does not reach far enough":"")+". Back to the previous settings."];
+  case"radioerror":return[false,"The radio did not accept "+mode(c)+". Back to the previous settings."];
+  }
+  return[true,""];
+}
+
+/* Called after every poll: announces the result of a finished change once */
+function cfgResult(){
+  var c=st.cfg,first=cfgCount===null,done=!first&&c.count!==cfgCount;
+  if(c.phase==="idle"||first)cfgCount=c.count;
+  if(!done||c.phase!=="idle")return;
+  var o=outcome(c),e=$("res");e.className=o[0]?"ok":"bad";e.textContent=o[1];
+  if(!openCfg)toast(o[1],o[0]);
+  if(c.res==="local"||c.res==="synced")sel=null;
+}
+
+function openLora(){
+  if(!lora&&!loading){
+    loading=true;$("now").textContent="Loading…";
+    fetch("/api/lora",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()})
+    .then(function(j){lora=j;grid()}).catch(function(){if(openCfg)$("now").textContent="Could not load the settings – retrying…"})
+    .then(function(){loading=false;if(lora&&openCfg)cfgView()});
+  }else if(lora)cfgView();
+}
+
+function grid(){
+  var t=$("mx"),bws=[],sfs=[],h=el("tr"),L=lora.link;t.textContent="";
+  lora.opts.forEach(function(o){if(bws.indexOf(o.bw)<0)bws.push(o.bw);if(sfs.indexOf(o.sf)<0)sfs.push(o.sf)});
+  h.appendChild(el("th",null,"kHz"));bws.forEach(function(b){h.appendChild(el("th",null,khz(b)))});t.appendChild(h);
+  sfs.forEach(function(sf){
+    var tr=el("tr");tr.appendChild(el("th",null,"SF"+sf));
+    bws.forEach(function(bw){
+      var o=opt(sf,bw),td=el("td"),l=el("label"),i=el("input"),s=el("span");
+      i.type="radio";i.name="combo";i.setAttribute("aria-label",mode(o)+", about "+km(o.range)+", "+sec(o.short)+" per message");
+      i.onchange=function(){sel=o;$("res").textContent="";cfgView()};
+      s.appendChild(el("b",null,km(o.range)));s.appendChild(o.tag=el("small"));o.input=i;o.box=s;
+      l.appendChild(i);l.appendChild(s);td.appendChild(l);tr.appendChild(td)});
+    t.appendChild(tr)});
+  $("model").textContent="How the range is estimated: link budget with "+L.pwr+" dBm transmit power, "+L.gain+" dBi antennas "+(L.height/100)+" m above flat, open ground at both ends, CR 4/"+L.cr+", the SX1262's receiver sensitivity and "+L.margin+" dB fade margin. Buildings, trees, hills and interference reduce the range; raising the antennas extends it. Test on site before relying on it.";
+}
+
+function cfgView(){
+  if(!lora||!st)return;
+  var r=st.radio,c=st.cfg,busy=c.phase!=="idle",act=opt(r.sf,r.bw),now=$("now"),cur=sel||act;
+  now.className=!r.ok?"bad":busy?"busy":"";now.textContent="";
+  now.appendChild(el("b",null,"Active now: "+mode(r)));
+  now.appendChild(el("small",null,(act?"Estimated range "+km(act.range)+" line of sight · ":"")+"CR 4/"+r.cr+" · "+r.pwr+" dBm · "+(r.freq/1e6).toFixed(3)+" MHz"));
+  now.appendChild(el("small",null,!r.ok?"LoRa radio error ("+r.state+")":r.air?"Last transmission: "+r.took+" ms measured, "+r.air+" ms expected for these settings":"Nothing sent on these settings yet"));
+  lora.opts.forEach(function(o){
+    var a=o===act;o.box.className=a?"act":"";o.tag.textContent=a?"active":sec(o.short);
+    o.input.checked=o===cur;o.input.disabled=busy});
+  var p=$("pick");p.textContent="";
+  if(cur){
+    p.appendChild(el("b",null,mode(cur)+(cur===act?" (active)":"")));p.appendChild(el("br"));
+    p.appendChild(document.createTextNode("Est. range "+km(cur.range)+" · sensitivity "+cur.sens.toFixed(1)+" dBm · "+(cur.bps/1000).toFixed(2)+" kbit/s · short message "+sec(cur.short)+", longest message "+sec(cur.long)+" on the air"+
+      (act&&cur!==act?". Compared with now: "+(cur.range/act.range).toFixed(1)+"× the range, "+(cur.short/act.short).toFixed(1)+"× the time on the air":"")+"."));
+  }
+  var ids=function(on){return st.peers.filter(function(q){return q.act===on}).map(function(q){return"#"+q.sid})},near=ids(true),quiet=ids(false),n=near.length;
+  $("sy").disabled=busy||!n;
+  $("syt").textContent=(n?"Also switch the "+boards(n)+" nearby ("+near.join(", ")+"). Boards only hear each other on identical settings.":"No other board heard recently: only this board will change. Set every other board to the same values, or they will not hear each other.")+
+    (quiet.length?" Not heard for a while and not included: "+quiet.join(", ")+".":"");
+  var ap=$("ap");ap.disabled=busy||!r.ok||!cur||cur===act;
+  ap.textContent=busy?"Changing…":!cur||cur===act?"Select other settings to apply":"Apply and save "+mode(cur);
+  if(busy){$("res").className="busy";$("res").textContent=progress(c)}
+}
+
+$("ap").onclick=function(){
+  if(!sel)return;
+  this.disabled=true;
+  fetch("/api/lora",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({sf:sel.sf,bw:sel.bw,sync:$("sy").checked?1:0}).toString()})
+  .then(function(r){return r.json().catch(function(){return{ok:false,err:"HTTP "+r.status}})})
+  .then(function(j){if(!j.ok)throw new Error(j.err||"Failed");$("res").textContent="";poll()})
+  .catch(function(e){$("res").className="bad";$("res").textContent="Not changed: "+(e.message||"device unreachable");cfgView()});
+};
+
+/* ---------- messages ---------- */
+var ST={queued:"Queued",sending:"Sending…",sent:"Sent · waiting for ACK",noack:"Sent · no ACK received",failed:"Not sent"};
+function foot(m){
+  var t=hhmm(new Date(m.ts));
+  if(!m.out)return t+" · "+m.rssi+" dBm · SNR "+snr(m.snr4)+" dB";
+  var s=m.st==="delivered"?"✓✓ Received by "+m.acks+(m.acks===1?" device":" devices"):(ST[m.st]||m.st);
+  if(m.tries>1)s+=" · "+m.tries+" tries";
+  return t+" · "+s;
+}
+function render(){
+  var log=$("log"),near=log.scrollHeight-log.scrollTop-log.clientHeight<80;
+  var list=Object.keys(msgs).map(function(k){return msgs[k]}).sort(function(a,b){return a.seq-b.seq});
+  log.textContent="";
+  if(!list.length){var e=el("p","empty");e.appendChild(document.createTextNode("No messages yet."));e.appendChild(el("br"));e.appendChild(document.createTextNode("Anything you send is broadcast over LoRa to every LoRa Chat device in range."));log.appendChild(e);return}
+  var lastDay="";
+  list.forEach(function(m){
+    var d=new Date(m.ts).toDateString();
+    if(d!==lastDay){lastDay=d;log.appendChild(el("div","day",d===new Date().toDateString()?"Today":d))}
+    var b=el("div","m"+(m.out?" out":"")),who=el("div","who",m.out?(m.name||"You"):(m.name||"Unknown"));
+    who.appendChild(el("span",null,m.out?" · this device":" · #"+m.sid));
+    b.appendChild(who);b.appendChild(el("div","txt",m.text));
+    var f=el("div","ft",foot(m));if(m.out&&(m.st==="failed"||m.st==="noack"))f.className="ft bad";
+    b.appendChild(f);log.appendChild(b);
+  });
+  if(near)log.scrollTop=log.scrollHeight;
+}
+
+function reset(){msgs={};rev=0;lora=sel=cfgCount=null;$("res").textContent="";render()}
+
+var again=false;
+function poll(){
+  if(busy)return;busy=true;
+  var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){ctl&&ctl.abort()},6000);
+  fetch("/api/poll?since="+rev,{cache:"no-store",signal:ctl?ctl.signal:undefined})
+  .then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})
+  .then(function(j){
+    /* different device (phone joined another AP) or device rebooted: start over */
+    if(node!==j.node||j.up<lastUp){var had=node!==null;node=j.node;lastUp=j.up;if(had||rev){reset();again=true;return}}
+    lastUp=j.up;st=j;fails=0;
+    var now=Date.now(),changed=false;
+    j.msgs.forEach(function(m){var old=msgs[m.seq];m.ts=old?old.ts:now-(j.up-m.up);msgs[m.seq]=m;changed=true});
+    rev=j.rev;
+    if(changed||!document.querySelector(".m"))render();
+    cfgResult();header(true);if(openInfo)stats();if(openCfg)openLora();
+  })
+  .catch(function(){fails++;header(false)})
+  .then(function(){clearTimeout(tm);busy=false;if(again){again=false;poll()}});
+}
+
+/* ---------- compose ---------- */
+var ta=$("t"),sb=$("sb"),cnt=$("cnt");
+function count(){var n=bytes(ta.value.trim());cnt.textContent=n+" / "+MAXT;cnt.className=n>MAXT?"over":"";ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight,120)+"px";ta.style.overflowY=ta.scrollHeight>120?"auto":"hidden"}
+ta.addEventListener("input",count);
+ta.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+$("f").addEventListener("submit",function(e){e.preventDefault();send()});
+
+function send(){
+  var text=ta.value.replace(/\s+/g," ").trim();
+  if(!text)return;
+  if(bytes(text)>MAXT){toast("Message is too long ("+bytes(text)+" / "+MAXT+" bytes)");return}
+  var name=clip((nameIn.value||"").trim(),MAXN);
+  sb.disabled=true;
+  fetch("/api/send",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({name:name,text:text}).toString()})
+  .then(function(r){return r.json().catch(function(){return{ok:false,err:"HTTP "+r.status}})})
+  .then(function(j){if(!j.ok)throw new Error(j.err||"Send failed");ta.value="";count();poll()})
+  .catch(function(e){toast("Not sent: "+(e.message||"device unreachable"))})
+  .then(function(){sb.disabled=false;ta.focus()});
+}
+
+document.addEventListener("visibilitychange",function(){if(!document.hidden)poll()});
+setInterval(poll,1500);poll();count();
+})();
+</script>
+</body>
+</html>

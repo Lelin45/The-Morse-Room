@@ -43,7 +43,7 @@ The build helper loads only the Expo access token from the ignored root `.env`, 
 
 The cloud build may run in a different Expo account, for example when the free builds of the usual one are used up. The finished app stays the same: the signing key comes from the local files, and `updates.url` keeps pointing at `@lelin455/the-morse-room`, which publishes the updates. `mobile/fingerprint.config.cjs` leaves the account and project out of the runtime fingerprint, so those updates still match.
 
-1. Copy the repository to a temporary folder. Add the private `mobile/credentials.json` and its keystore.
+1. Copy the repository to a temporary folder. Add the private `mobile/credentials.json`, its keystore and `mobile/.credentials/google-services.json`. Without the last file the cloud stops with "Runtime version mismatch".
 2. In that copy, change only `owner` and `extra.eas.projectId` in `mobile/app.json`.
 3. In the other project, add the file variable `GOOGLE_SERVICES_JSON` for the build environment, and set the Android version counter to the last build number.
 4. Run the build helper with that account's `EXPO_TOKEN`. Delete the copy afterwards.

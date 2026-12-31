@@ -35,6 +35,8 @@ static const char *TAG = "sx1262";
 #define OP_CALIBRATE_IMAGE      0x98
 #define OP_SET_DIO2_RF_SWITCH   0x9D
 #define OP_SET_CAD              0xC5
+#define OP_SET_TX_CONTINUOUS    0xD1
+#define OP_GET_RSSI_INST        0x15
 #define OP_GET_STATUS           0xC0
 #define OP_SET_DIO_IRQ_PARAMS   0x08
 #define OP_CLEAR_IRQ_STATUS     0x02
@@ -49,6 +51,7 @@ static const char *TAG = "sx1262";
 #define OP_READ_BUFFER          0x1E
 
 /* Registers */
+#define REG_FSK_SYNC_WORD   0x06C0
 #define REG_SYNC_WORD_MSB   0x0740
 #define REG_IQ_POLARITY     0x0736
 #define REG_TX_MODULATION   0x0889
@@ -57,6 +60,7 @@ static const char *TAG = "sx1262";
 #define REG_OCP             0x08E7
 
 #define STDBY_RC            0x00
+#define STDBY_XOSC          0x01
 #define MODE_STBY_RC        2
 #define MODE_RX             5
 #define MODE_TX             6
@@ -545,6 +549,83 @@ esp_err_t sx1262_ensure_rx(bool *was_ok)
         ESP_LOGW(TAG, "radio not in RX (status=0x%02X) - restarting RX", st);
         return sx1262_start_rx();
     }
+    return ESP_OK;
+}
+
+/* ------------------------------------------------------------------ Morse: plain carrier and RSSI */
+
+static esp_err_t standby_xosc(void)
+{
+    uint8_t m = STDBY_XOSC;     /* keeps the TCXO running, so the carrier starts without delay */
+    return cmd(OP_SET_STANDBY, &m, 1);
+}
+
+static esp_err_t tune_to(uint32_t hz)
+{
+    uint32_t frf = (uint32_t)(((uint64_t)hz << 25) / 32000000ULL);
+    uint8_t p[4] = { frf >> 24, frf >> 16, frf >> 8, frf };
+    return cmd(OP_SET_RF_FREQUENCY, p, 4);
+}
+
+esp_err_t sx1262_rssi_start(uint32_t freq_hz, sx1262_width_t width)
+{
+    static const uint8_t bw[] = { [SX1262_WIDTH_4K8] = 0x1F, [SX1262_WIDTH_9K7] = 0x1E, [SX1262_WIDTH_19K5] = 0x1D };
+    ESP_RETURN_ON_ERROR(standby_xosc(), TAG, "standby");
+    uint8_t type = 0x00;        /* FSK: the LoRa modem has no channel filter this narrow */
+    ESP_RETURN_ON_ERROR(cmd(OP_SET_PACKET_TYPE, &type, 1), TAG, "packet type");
+    ESP_RETURN_ON_ERROR(tune_to(freq_hz), TAG, "freq");
+    /* 600 bit/s, no shaping, channel filter, 600 Hz deviation. Only the filter matters here. */
+    uint8_t mod[8] = { 0x1A, 0x0A, 0xAB, 0x00, bw[width], 0x00, 0x02, 0x75 };
+    ESP_RETURN_ON_ERROR(cmd(OP_SET_MODULATION, mod, sizeof(mod)), TAG, "modulation");
+    /* A long preamble check and a 64-bit sync word: the modem never finds a "packet" */
+    uint8_t pkt[9] = { 0x00, 0x20, 0x07, 0x40, 0x00, 0x00, 0xFF, 0x01, 0x00 };
+    ESP_RETURN_ON_ERROR(cmd(OP_SET_PACKET_PARAMS, pkt, sizeof(pkt)), TAG, "packet params");
+    static const uint8_t sync[8] = { 0x9D, 0x2B, 0xE4, 0x71, 0xC6, 0x3A, 0x58, 0x0F };
+    ESP_RETURN_ON_ERROR(write_reg(REG_FSK_SYNC_WORD, sync, sizeof(sync)), TAG, "sync word");
+    uint8_t irq[8] = { 0 };
+    ESP_RETURN_ON_ERROR(cmd(OP_SET_DIO_IRQ_PARAMS, irq, sizeof(irq)), TAG, "irq params");
+    ESP_RETURN_ON_ERROR(sx1262_clear_irq(0xFFFF), TAG, "clear irq");
+    uint8_t t[3] = { 0xFF, 0xFF, 0xFF };
+    ESP_RETURN_ON_ERROR(cmd(OP_SET_RX, t, 3), TAG, "set rx");
+    uint8_t st = 0;
+    ESP_RETURN_ON_ERROR(get_status(&st), TAG, "status");
+    if (CMD_STATUS(st) >= 3 && CMD_STATUS(st) <= 5) {
+        ESP_LOGE(TAG, "signal strength mode: radio reports an error (status=0x%02X)", st);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+esp_err_t sx1262_rssi_retune(uint32_t freq_hz)
+{
+    ESP_RETURN_ON_ERROR(standby_xosc(), TAG, "standby");
+    ESP_RETURN_ON_ERROR(tune_to(freq_hz), TAG, "freq");
+    uint8_t t[3] = { 0xFF, 0xFF, 0xFF };
+    return cmd(OP_SET_RX, t, 3);
+}
+
+esp_err_t sx1262_rssi_read(uint8_t *half_dbm)
+{
+    return cmd_read(OP_GET_RSSI_INST, NULL, 0, half_dbm, 1, NULL);
+}
+
+esp_err_t sx1262_carrier_prepare(uint32_t freq_hz)
+{
+    ESP_RETURN_ON_ERROR(standby_xosc(), TAG, "standby");
+    return tune_to(freq_hz);
+}
+
+esp_err_t sx1262_carrier(bool on)
+{
+    return on ? cmd(OP_SET_TX_CONTINUOUS, NULL, 0) : standby_xosc();
+}
+
+esp_err_t sx1262_get_mode(bool *rx, bool *tx)
+{
+    uint8_t st = 0;
+    ESP_RETURN_ON_ERROR(get_status(&st), TAG, "status");
+    *rx = CHIP_MODE(st) == MODE_RX;
+    *tx = CHIP_MODE(st) == MODE_TX;
     return ESP_OK;
 }
 

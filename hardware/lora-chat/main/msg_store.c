@@ -114,6 +114,23 @@ bool store_next(uint32_t since_rev, uint32_t *cursor, chat_msg_t *out)
     return found;
 }
 
+int store_last_received(chat_msg_t *out, int max)
+{
+    int n = 0;
+    LOCK();
+    for (uint32_t seq = s_next_seq - 1; seq > 0 && n < max; seq--) {
+        chat_msg_t *m = slot(seq);
+        if (!m) {
+            break;
+        }
+        if (!m->outgoing) {
+            out[n++] = *m;
+        }
+    }
+    UNLOCK();
+    return n;
+}
+
 uint32_t store_revision(void)
 {
     LOCK();
@@ -132,6 +149,7 @@ const char *store_status_str(uint8_t st)
     case MSG_ST_DELIVERED: return "delivered";
     case MSG_ST_NOACK:     return "noack";
     case MSG_ST_FAILED:    return "failed";
+    case MSG_ST_STOPPED:   return "stopped";
     }
     return "?";
 }

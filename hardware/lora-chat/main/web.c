@@ -2,9 +2,11 @@
  * HTTP server
  *   GET  /                   chat page (embedded www/index.html)
  *   GET  /api/poll?since=R   device status + messages changed after revision R (JSON)
- *   POST /api/send           form body name=...&text=...  -> queue a LoRa broadcast
+ *   POST /api/send           form body name=...&text=...  -> queue a LoRa broadcast or, in Morse mode, beeps
  *   GET  /api/lora           all SF / bandwidth combinations with estimated range (JSON)
  *   POST /api/lora           form body sf=...&bw=...&sync=0|1 -> change the LoRa settings
+ *   POST /api/mode           form body morse=0|1 -> switch between LoRa and Morse
+ *   POST /api/morse          form body do=channel|width|tone|tune|untune|scan|stop [&v=...]
  *   anything else            302 -> "/" (captive portal) or 404
  *
  * esp_http_server handles all requests in one task, so the static buffers below are safe.
@@ -21,6 +23,7 @@
 #include "board.h"
 #include "chat.h"
 #include "lora_params.h"
+#include "morse.h"
 #include "msg_store.h"
 #include "packet.h"
 #include "esp_http_server.h"
@@ -146,6 +149,47 @@ static const char *cfg_result_str(chat_cfg_result_t r)
     return "?";
 }
 
+static const char *morse_state_str(morse_state_t s)
+{
+    switch (s) {
+    case MORSE_ST_OFF:       return "off";
+    case MORSE_ST_LEARNING:  return "learning";
+    case MORSE_ST_LISTENING: return "listening";
+    case MORSE_ST_HEARING:   return "hearing";
+    case MORSE_ST_CHECKING:  return "checking";
+    case MORSE_ST_STEADY:    return "steady";
+    case MORSE_ST_SENDING:   return "sending";
+    case MORSE_ST_TONE:      return "tone";
+    case MORSE_ST_TUNING:    return "tuning";
+    case MORSE_ST_SCANNING:  return "scanning";
+    }
+    return "?";
+}
+
+static void morse_json(jbuf_t *b)
+{
+    static morse_status_t mo;
+    morse_get_status(&mo, true);
+    jb_printf(b, ",\"mo\":{\"st\":\"%s\",\"ch\":%u,\"width\":%u,\"freq\":%" PRIu32 ",\"off\":%d,\"noise\":%.1f,\"level\":%.1f"
+              ",\"peak\":%.1f,\"left\":%" PRIu32 ",\"q\":%d,\"sent\":%" PRIu32 ",\"heard\":%" PRIu32 ",\"rej\":%" PRIu32
+              ",\"tunes\":%" PRIu32 ",\"tuneok\":%s",
+              morse_state_str(mo.state), mo.channel, mo.width, mo.freq_hz, mo.offset_hz, mo.noise, mo.level, mo.peak,
+              mo.left_ms, mo.queued, mo.sent, mo.heard, mo.rejected, mo.tune_count, mo.tune_ok ? "true" : "false");
+    jb_printf(b, ",\"live\":");
+    jb_str(b, mo.live);
+    jb_printf(b, ",\"now\":");
+    jb_str(b, mo.sending);
+    jb_printf(b, ",\"chans\":[");
+    for (int i = 0; i < MORSE_CHANNELS; i++) {
+        jb_printf(b, "%s{\"freq\":%" PRIu32, i ? "," : "", morse_channel_hz(i));
+        if (mo.scan_valid) {
+            jb_printf(b, ",\"avg\":%.1f,\"max\":%.1f", mo.scan[i].avg, mo.scan[i].max);
+        }
+        jb_printf(b, "}");
+    }
+    jb_printf(b, "]}");
+}
+
 static esp_err_t poll_get(httpd_req_t *req)
 {
     uint32_t since = 0;
@@ -189,6 +233,16 @@ static esp_err_t poll_get(httpd_req_t *req)
     } else {
         jb_printf(&b, ",\"last\":null");
     }
+    if (jb_flush(req, &b) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    jb_printf(&b, ",\"mode\":\"%s\",\"switching\":%s", st.morse ? "morse" : "lora", st.mode_changing ? "true" : "false");
+    if (st.loc.at_ms) {
+        jb_printf(&b, ",\"loc\":{\"lat\":\"%s\",\"lon\":\"%s\",\"ago\":%" PRId64 ",\"name\":", st.loc.lat, st.loc.lon, now - st.loc.at_ms);
+        jb_str(&b, st.loc.name);
+        jb_printf(&b, "}");
+    }
+    morse_json(&b);
     jb_printf(&b, ",\"peers\":[");
     for (int i = 0; i < np; i++) {
         if (jb_flush(req, &b) != ESP_OK) {  /* a full peer list does not fit into one buffer */
@@ -211,9 +265,9 @@ static esp_err_t poll_get(httpd_req_t *req)
     bool first = true;
     while (store_next(since, &cursor, &m)) {
         jb_printf(&b, "%s{\"seq\":%" PRIu32 ",\"rev\":%" PRIu32 ",\"out\":%u,\"node\":\"%08" PRIX32
-                  "\",\"sid\":\"%04" PRIX32 "\",\"up\":%" PRIu32 ",\"st\":\"%s\",\"tries\":%u,\"acks\":%u",
+                  "\",\"sid\":\"%04" PRIX32 "\",\"up\":%" PRIu32 ",\"st\":\"%s\",\"kind\":%u,\"tries\":%u,\"acks\":%u",
                   first ? "" : ",", m.seq, m.rev, m.outgoing, m.src, m.src & 0xFFFF, m.up_ms,
-                  store_status_str(m.status), m.tries, m.nackers);
+                  store_status_str(m.status), m.kind, m.tries, m.nackers);
         if (!m.outgoing) {
             jb_printf(&b, ",\"rssi\":%d,\"snr4\":%d", m.rssi, m.snr_x4);
         }
@@ -298,6 +352,36 @@ static esp_err_t read_body(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t send_morse(httpd_req_t *req, const char *text)
+{
+    char bad[12], msg[80];
+    uint32_t seq = 0, ms = 0;
+    esp_err_t err = ESP_OK;
+    switch (morse_send(text, bad, &seq, &ms, &err)) {
+    case MORSE_OK:
+        break;
+    case MORSE_ERR_EMPTY:
+        return reply_err(req, "400 Bad Request", "Message is empty");
+    case MORSE_ERR_SHORT:
+        return reply_err(req, "400 Bad Request", "Use at least 2 letters: one alone sounds like noise");
+    case MORSE_ERR_LONG:
+        return reply_err(req, "400 Bad Request", "Too long for Morse. Keep it under about 40 letters");
+    case MORSE_ERR_CHAR:
+        snprintf(msg, sizeof(msg), "There is no Morse code for %s", bad);
+        return reply_err(req, "400 Bad Request", msg);
+    case MORSE_ERR_CODE:
+        snprintf(msg, sizeof(msg), "%s is not a letter in Morse code", bad);
+        return reply_err(req, "400 Bad Request", msg);
+    }
+    if (err != ESP_OK) {
+        return reply_err(req, "503 Service Unavailable", err == ESP_ERR_NO_MEM ? "Other messages are still waiting - try again in a moment"
+                                                                              : "The radio is not available");
+    }
+    ESP_LOGI(TAG, "phone -> Morse: \"%s\" (seq %" PRIu32 ", %" PRIu32 " ms)", text, seq, ms);
+    snprintf(s_out, sizeof(s_out), "{\"ok\":true,\"seq\":%" PRIu32 ",\"ms\":%" PRIu32 "}", seq, ms);
+    return reply(req, "200 OK", s_out);
+}
+
 static esp_err_t send_post(httpd_req_t *req)
 {
     if (req->content_len == 0 || req->content_len > MAX_BODY) {
@@ -317,6 +401,11 @@ static esp_err_t send_post(httpd_req_t *req)
     size_t tl = text_sanitize(text);
     if (!has_text || tl == 0) {
         return reply_err(req, "400 Bad Request", "Message is empty");
+    }
+    chat_status_t st;
+    chat_get_status(&st);
+    if (st.morse) {
+        return send_morse(req, text);
     }
     if (tl > PKT_TEXT_MAX) {
         return reply_err(req, "400 Bad Request", "Message too long (max 200 bytes)");
@@ -421,11 +510,70 @@ static esp_err_t lora_post(httpd_req_t *req)
     if (err == ESP_ERR_NOT_FINISHED) {
         return reply_err(req, "409 Conflict", "Another settings change is still running");
     }
+    if (st.morse) {
+        return reply_err(req, "409 Conflict", "Switch to LoRa first");
+    }
     if (err != ESP_OK) {
         return reply_err(req, "503 Service Unavailable", "LoRa radio is not available");
     }
     ESP_LOGI(TAG, "phone -> LoRa settings: SF%" PRIu32 ", %" PRIu32 " Hz, %s", sf, bw, sync ? "all boards nearby" : "this board");
     return reply(req, "200 OK", "{\"ok\":true,\"changed\":true}");
+}
+
+static esp_err_t mode_post(httpd_req_t *req)
+{
+    if (req->content_len > MAX_BODY) {
+        return reply_err(req, "413 Payload Too Large", "Request too long");
+    }
+    if (read_body(req) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    uint32_t morse;
+    if (!form_uint("morse", &morse) || morse > 1) {
+        return reply_err(req, "400 Bad Request", "Malformed request (expected morse=0 or 1)");
+    }
+    if (chat_set_mode(morse != 0) != ESP_OK) {
+        return reply_err(req, "409 Conflict", "The LoRa settings are being changed - try again in a moment");
+    }
+    ESP_LOGI(TAG, "phone -> %s mode", morse ? "Morse" : "LoRa");
+    return reply(req, "200 OK", "{\"ok\":true}");
+}
+
+static esp_err_t morse_post(httpd_req_t *req)
+{
+    static const struct { const char *name; morse_cmd_t cmd; bool value; } cmds[] = {
+        {"stop", MORSE_CMD_STOP, false}, {"channel", MORSE_CMD_CHANNEL, true}, {"width", MORSE_CMD_WIDTH, true},
+        {"tone", MORSE_CMD_TONE, false}, {"tune", MORSE_CMD_TUNE, false}, {"untune", MORSE_CMD_UNTUNE, false},
+        {"scan", MORSE_CMD_SCAN, false},
+    };
+    if (req->content_len > MAX_BODY) {
+        return reply_err(req, "413 Payload Too Large", "Request too long");
+    }
+    if (read_body(req) != ESP_OK) {
+        return ESP_FAIL;
+    }
+    char what[12];
+    bool present;
+    uint32_t v = 0;
+    if (form_field(s_body, "do", what, sizeof(what), &present) && present) {
+        for (size_t i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
+            if (strcmp(what, cmds[i].name) != 0 || (cmds[i].value && !form_uint("v", &v)) || v > 100) {
+                continue;
+            }
+            esp_err_t err = morse_command(cmds[i].cmd, (int)v);
+            if (err == ESP_ERR_INVALID_STATE) {
+                return reply_err(req, "409 Conflict", "Switch to Morse first");
+            }
+            if (err == ESP_ERR_NO_MEM) {
+                return reply_err(req, "503 Service Unavailable", "Busy - try again in a moment");
+            }
+            if (err != ESP_OK) {
+                break;
+            }
+            return reply(req, "200 OK", "{\"ok\":true}");
+        }
+    }
+    return reply_err(req, "400 Bad Request", "Malformed request");
 }
 
 static esp_err_t not_found(httpd_req_t *req, httpd_err_code_t code)
@@ -450,7 +598,7 @@ esp_err_t web_start(void)
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.stack_size = 8192;
-    cfg.max_uri_handlers = 8;
+    cfg.max_uri_handlers = 10;
     cfg.max_open_sockets = 10;      /* LWIP_MAX_SOCKETS(16) - 3 internal - 1 DNS - margin */
     cfg.lru_purge_enable = true;    /* phones keep idle sockets open; recycle the oldest */
     cfg.recv_wait_timeout = 5;
@@ -469,6 +617,8 @@ esp_err_t web_start(void)
         { .uri = "/api/send", .method = HTTP_POST, .handler = send_post },
         { .uri = "/api/lora", .method = HTTP_GET, .handler = lora_get },
         { .uri = "/api/lora", .method = HTTP_POST, .handler = lora_post },
+        { .uri = "/api/mode", .method = HTTP_POST, .handler = mode_post },
+        { .uri = "/api/morse", .method = HTTP_POST, .handler = morse_post },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(server, &uris[i]);

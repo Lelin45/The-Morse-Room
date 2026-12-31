@@ -11,17 +11,20 @@
  *  - Unacknowledged messages are retransmitted (same message ID, RETX flag).
  *  - Spreading factor and bandwidth can be changed at run time, on this board or on all
  *    boards nearby at once (see "changing the LoRa settings" below).
+ *  - In Morse mode none of this runs: the task then only calls morse_poll() [morse.c].
  */
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include "chat.h"
 #include "board.h"
+#include "led.h"
+#include "location.h"
 #include "lora_params.h"
+#include "morse.h"
 #include "msg_store.h"
 #include "settings.h"
 #include "sx1262.h"
-#include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -122,7 +125,10 @@ static struct {
     bool pending, sync;
     uint8_t sf;
     uint32_t bw_hz;
+    bool mode_pending, morse;
 } s_req;
+
+static bool s_morse;            /* radio task: which mode the radio is in */
 
 static int64_t now_ms(void)
 {
@@ -156,7 +162,7 @@ static void set_state(const char *state, bool ok)
 
 static void led(bool on, uint32_t hold_ms)
 {
-    gpio_set_level(BOARD_LED, on);
+    led_set(on);
     s_led_off_ms = on ? now_ms() + hold_ms : 0;
 }
 
@@ -370,6 +376,16 @@ static bool radio_bringup(void)
         ESP_LOGE(TAG, "SX1262 init failed: %s", esp_err_to_name(err));
         set_state("error", false);
         return false;
+    }
+    if (s_morse) {
+        err = morse_start();
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "cannot start Morse mode: %s", esp_err_to_name(err));
+            set_state("error", false);
+            return false;
+        }
+        set_state("rx", true);
+        return true;
     }
     update_timing();
     /* First HELLO a few seconds after boot or after a radio recovery; always a normal
@@ -821,10 +837,8 @@ static void handle_packet(const uint8_t *buf, uint8_t len, int16_t rssi, int8_t 
         strlcpy(m.name, p.name, sizeof(m.name));
         strlcpy(m.text, p.text, sizeof(m.text));
         store_add(&m);
-        xSemaphoreTake(s_lock, portMAX_DELAY);
-        /* 16 + 2 + 29 + NUL = 48: preview for the OLED, deliberately shortened */
-        snprintf(s_status.last_text, sizeof(s_status.last_text), "%.16s: %.29s", p.name[0] ? p.name : "?", p.text);
-        xSemaphoreGive(s_lock);
+        chat_note_location(p.name, p.text);
+        led_blink_text(p.text);
         schedule_ack(p.src, p.id);
         break;
     }
@@ -1098,6 +1112,47 @@ static void fail_pending(void)
     }
 }
 
+/* Everything that was on its way over LoRa ends here */
+static void drop_lora_work(void)
+{
+    for (int i = 0; i < OUTBOX_SLOTS; i++) {
+        if (s_out[i].used && (s_out[i].tries == 0 || s_out[i].nacked == 0)) {
+            store_set_status(s_out[i].seq, s_out[i].tries ? MSG_ST_NOACK : MSG_ST_FAILED, 0, s_out[i].tries);
+        }
+        s_out[i].used = false;
+    }
+    fail_pending();
+    memset(s_acks, 0, sizeof(s_acks));
+}
+
+/* Switch between LoRa and Morse if the web page or the button asked for it */
+static void mode_service(void)
+{
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool go = s_req.mode_pending && s_sw.phase == SW_IDLE && !s_req.pending;
+    bool morse = s_req.morse;
+    if (go) {
+        s_req.mode_pending = false;
+        s_status.mode_changing = false;
+        s_status.morse = morse;
+    }
+    xSemaphoreGive(s_lock);
+    if (!go || morse == s_morse) {
+        return;
+    }
+    ESP_LOGI(TAG, "switching to %s", morse ? "Morse" : "LoRa");
+    led_blink_stop();
+    if (morse) {
+        drop_lora_work();
+    } else {
+        morse_stop();
+    }
+    s_morse = morse;
+    settings_save_mode(morse);
+    s_next_reinit_ms = now_ms() + REINIT_PERIOD_MS;
+    radio_bringup();
+}
+
 static void radio_start(void)
 {
     radio_bringup();
@@ -1113,6 +1168,7 @@ static uint32_t radio_poll(void)
     if (s_led_off_ms && now >= s_led_off_ms) {
         led(false, 0);
     }
+    mode_service();
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     bool ok = s_status.radio_ok;
@@ -1138,6 +1194,14 @@ static uint32_t radio_poll(void)
             }
         }
         return 1000;
+    }
+
+    if (s_morse) {
+        esp_err_t err = morse_poll();
+        if (err != ESP_OK) {
+            radio_failed("Morse mode");
+        }
+        return 1;
     }
 
     service_irq();
@@ -1226,7 +1290,9 @@ void chat_init(uint32_t node_id)
     } else {
         ESP_LOGI(TAG, "no saved LoRa settings, using the defaults: SF%u, BW %.1f kHz", s_cfg.sf, s_cfg.bw_hz / 1000.0);
     }
+    s_morse = settings_load_mode();
     s_status = (chat_status_t){
+        .morse = s_morse,
         .radio_state = "init",
         .freq_hz = s_cfg.freq_hz,
         .bw_hz = s_cfg.bw_hz,
@@ -1235,9 +1301,8 @@ void chat_init(uint32_t node_id)
         .power_dbm = s_cfg.power_dbm,
     };
 
-    gpio_config_t io = { .pin_bit_mask = 1ULL << BOARD_LED, .mode = GPIO_MODE_OUTPUT };
-    gpio_config(&io);
-    gpio_set_level(BOARD_LED, 0);
+    led_init();
+    morse_init(node_id);
 
     /* Core 1: keep the radio away from the Wi-Fi stack on core 0 */
     xTaskCreatePinnedToCore(radio_task, "radio", 8192, NULL, 6, &s_task, 1);
@@ -1246,7 +1311,7 @@ void chat_init(uint32_t node_id)
 esp_err_t chat_send(const char *name, const char *text, uint32_t *seq_out)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    bool ok = s_status.radio_ok;
+    bool ok = s_status.radio_ok && !s_status.morse;
     xSemaphoreGive(s_lock);
     if (!ok) {
         return ESP_ERR_INVALID_STATE;
@@ -1282,8 +1347,10 @@ esp_err_t chat_set_lora(uint32_t sf, uint32_t bw_hz, bool sync)
     }
     esp_err_t err = ESP_OK;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    if (!s_status.radio_ok) {
+    if (!s_status.radio_ok || s_status.morse) {
         err = ESP_ERR_INVALID_STATE;
+    } else if (s_req.mode_pending) {
+        err = ESP_ERR_NOT_FINISHED;
     } else if (s_status.cfg.phase != CHAT_CFG_IDLE) {
         err = ESP_ERR_NOT_FINISHED;
     } else {
@@ -1302,6 +1369,40 @@ esp_err_t chat_set_lora(uint32_t sf, uint32_t bw_hz, bool sync)
         xTaskNotifyGive(s_task);
     }
     return err;
+}
+
+esp_err_t chat_set_mode(bool morse)
+{
+    esp_err_t err = ESP_OK;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_status.cfg.phase != CHAT_CFG_IDLE) {
+        err = ESP_ERR_NOT_FINISHED;
+    } else {
+        s_req.mode_pending = true;
+        s_req.morse = morse;
+        s_status.mode_changing = true;
+    }
+    xSemaphoreGive(s_lock);
+    if (err == ESP_OK) {
+        if (!morse) {
+            morse_command(MORSE_CMD_STOP, 0);   /* don't wait for the end of a transmission */
+        }
+        xTaskNotifyGive(s_task);
+    }
+    return err;
+}
+
+void chat_note_location(const char *name, const char *text)
+{
+    chat_location_t l = { .at_ms = now_ms() };
+    if (!location_find(text, l.lat, l.lon)) {
+        return;
+    }
+    strlcpy(l.name, name && name[0] ? name : "?", sizeof(l.name));
+    ESP_LOGI(TAG, "%s is at %s, %s", l.name, l.lat, l.lon);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_status.loc = l;
+    xSemaphoreGive(s_lock);
 }
 
 void chat_get_status(chat_status_t *st)

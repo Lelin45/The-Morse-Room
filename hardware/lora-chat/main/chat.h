@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp_err.h"
+#include "location.h"
 #include "packet.h"
 
 #define CHAT_MAX_PEERS 12
@@ -37,6 +38,14 @@ typedef struct {
 } chat_cfg_status_t;
 
 typedef struct {
+    int64_t at_ms;              /* uptime when it was received, 0 = none yet */
+    char name[PKT_NAME_MAX + 1];
+    char lat[LOC_LEN], lon[LOC_LEN];
+} chat_location_t;
+
+typedef struct {
+    bool morse;                 /* Morse mode (see morse.h) instead of LoRa */
+    bool mode_changing;
     bool radio_ok;
     const char *radio_state;    /* "init", "rx", "tx", "error" */
     uint32_t freq_hz;
@@ -51,7 +60,7 @@ typedef struct {
     int8_t last_snr_x4;
     int64_t last_rx_ms;         /* uptime of last valid packet, 0 = never */
     int queued;                 /* messages waiting to be (re)sent */
-    char last_text[48];         /* "name: text" of the last received message (for the OLED) */
+    chat_location_t loc;        /* last coordinates somebody sent */
 } chat_status_t;
 
 typedef struct {
@@ -73,6 +82,13 @@ void      chat_init(uint32_t node_id);
 esp_err_t chat_send(const char *name, const char *text, uint32_t *seq_out);
 
 void      chat_get_status(chat_status_t *st);
+
+/* Switch this board between LoRa and Morse, and remember it across restarts.
+ * ESP_ERR_NOT_FINISHED while the LoRa settings are being changed. */
+esp_err_t chat_set_mode(bool morse);
+
+/* Remember the coordinates in a received text, if there are any. */
+void      chat_note_location(const char *name, const char *text);
 
 /* Change spreading factor and bandwidth, and remember them across restarts.
  * sync = true also moves every board heard recently, or changes nothing if one of them

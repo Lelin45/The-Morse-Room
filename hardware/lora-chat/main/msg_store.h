@@ -19,7 +19,15 @@ typedef enum {
     MSG_ST_DELIVERED,   /* at least one device acknowledged */
     MSG_ST_NOACK,       /* all attempts sent, nobody acknowledged */
     MSG_ST_FAILED,      /* could not be transmitted */
+    MSG_ST_STOPPED,     /* stopped by the user before it was (completely) sent */
 } msg_status_t;
+
+typedef enum {
+    MSG_KIND_LORA = 0,
+    MSG_KIND_MORSE_ONCE,    /* received beeps, only one of the two copies was heard */
+    MSG_KIND_MORSE_TWICE,   /* both copies heard and combined; also used for sent messages */
+    MSG_KIND_MORSE_MATCH,   /* both copies heard, and each one says the same */
+} msg_kind_t;
 
 typedef struct {
     uint32_t seq;           /* local, monotonically increasing */
@@ -31,6 +39,7 @@ typedef struct {
     int8_t snr_x4;          /* received only, 0.25 dB units */
     uint8_t outgoing;
     uint8_t status;         /* msg_status_t */
+    uint8_t kind;           /* msg_kind_t */
     uint8_t tries;
     uint8_t nackers;
     uint32_t ackers[STORE_MAX_ACKERS];
@@ -49,4 +58,6 @@ int         store_add_ack(uint32_t msg_id, uint32_t acker);
 /* Iterate messages in seq order whose rev > since_rev. Start with *cursor = 0. */
 bool        store_next(uint32_t since_rev, uint32_t *cursor, chat_msg_t *out);
 uint32_t    store_revision(void);
+/* The last received messages, newest first. Returns how many (<= max). */
+int         store_last_received(chat_msg_t *out, int max);
 const char *store_status_str(uint8_t st);

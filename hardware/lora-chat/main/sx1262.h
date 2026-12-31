@@ -62,3 +62,20 @@ esp_err_t sx1262_ensure_rx(bool *was_ok);
 
 /* Time on air for a payload of `len` bytes with the current settings. */
 uint32_t  sx1262_airtime_ms(uint8_t len);
+
+/* ---- Morse mode: a plain carrier that is switched on and off, received by its strength.
+ * The first call of any of these ends LoRa operation; sx1262_init() brings it back. */
+
+typedef enum { SX1262_WIDTH_4K8 = 0, SX1262_WIDTH_9K7, SX1262_WIDTH_19K5, SX1262_WIDTHS } sx1262_width_t;
+
+/* Listen on freq_hz with a narrow channel filter. Nothing is demodulated: use sx1262_rssi_read(). */
+esp_err_t sx1262_rssi_start(uint32_t freq_hz, sx1262_width_t width);
+esp_err_t sx1262_rssi_retune(uint32_t freq_hz);
+/* Signal strength right now: -half_dbm / 2 dBm */
+esp_err_t sx1262_rssi_read(uint8_t *half_dbm);
+
+/* Transmit: prepare once, then switch the carrier on and off. Start listening again afterwards. */
+esp_err_t sx1262_carrier_prepare(uint32_t freq_hz);
+esp_err_t sx1262_carrier(bool on);
+
+esp_err_t sx1262_get_mode(bool *rx, bool *tx);

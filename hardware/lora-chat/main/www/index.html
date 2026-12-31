@@ -9,10 +9,12 @@
 :root{--bg:#eef1f4;--card:#fff;--fg:#15191e;--mute:#66707c;--line:#dde2e8;--me:#0f766e;--meFg:#fff;--them:#fff;--ok:#15803d;--warn:#b45309;--bad:#c2261d;--acc:#0f766e}
 @media (prefers-color-scheme:dark){:root{--bg:#0c1014;--card:#151b22;--fg:#e4e9ee;--mute:#8d98a5;--line:#28313b;--me:#0f766e;--them:#1b232c;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;--acc:#2dd4bf}}
 *{box-sizing:border-box}
-html,body{height:100%;margin:0}
-body{font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;-webkit-text-size-adjust:100%}
+/* The whole page scrolls, nothing inside it does, and it is always a little taller than the screen: see guard() */
+html{overscroll-behavior-y:none}
+body{margin:0;min-height:calc(100vh + 4px);min-height:calc(100dvh + 4px);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg);display:flex;flex-direction:column;-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
 button,input,textarea{font:inherit;color:inherit}
-header{flex:none;background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px calc(10px) ;padding-top:max(10px,env(safe-area-inset-top))}
+header{flex:none;position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 14px calc(10px) ;padding-top:max(10px,env(safe-area-inset-top))}
 .bar{display:flex;align-items:center;gap:10px}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--mute);flex:none}
 .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
@@ -22,18 +24,31 @@ header{flex:none;background:var(--card);border-bottom:1px solid var(--line);padd
 .btn{border:1px solid var(--line);background:transparent;border-radius:8px;padding:6px 10px;font-size:13px;cursor:pointer;white-space:nowrap}
 .btn[aria-expanded=true]{border-color:var(--acc)}
 #lb{font-weight:600;font-variant-numeric:tabular-nums}
-#info{margin-top:10px;font-size:13px}
-#info[hidden]{display:none}
+.pg{flex:1;padding:12px 14px max(28px,env(safe-area-inset-bottom));font-size:14px;width:100%;max-width:640px;margin:0 auto}
 .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin:0}
 .grid dt{color:var(--mute)}.grid dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-#info h4,#cfg h4{margin:10px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
-#cfg{margin-top:10px;font-size:13px;max-height:min(66vh,calc(100vh - 190px));overflow-y:auto;padding-right:6px;-webkit-overflow-scrolling:touch}
-#cfg[hidden]{display:none}
-#cfg p{margin:0 0 8px}
-#now{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:8px;padding:7px 10px;margin-bottom:10px}
-#now.busy{border-left-color:var(--warn)}#now.bad{border-left-color:var(--bad)}
-#now b{display:block;font-size:15px}#now small{display:block;color:var(--mute);font-size:12px}
-.note{color:var(--mute);font-size:12px}
+.pg h4{margin:18px 0 6px;font-size:14px}
+.pg p{margin:0 0 8px}
+.now{border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:8px;padding:7px 10px;margin-bottom:10px}
+.now.busy{border-left-color:var(--warn)}.now.bad{border-left-color:var(--bad)}
+.now b{display:block;font-size:15px}.now small{display:block;color:var(--mute);font-size:12px}
+.note{color:var(--mute);font-size:12.5px}
+.seg{display:flex;gap:6px;margin:0 0 8px}
+.seg label{position:relative;flex:1;min-width:0;cursor:pointer}
+.seg input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.seg span{display:block;height:100%;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 4px;text-align:center;line-height:1.3}
+.seg b{display:block;font-size:15px}
+.seg small{display:block;font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.seg input:checked+span{background:var(--me);border-color:var(--me);color:#fff}
+.seg input:checked+span small{color:rgba(255,255,255,.85)}
+.seg input:focus-visible+span{outline:2px solid var(--acc);outline-offset:1px}
+.seg input:disabled+span{opacity:.55}
+details{border-top:1px solid var(--line);margin:4px 0 10px;padding-top:10px}
+summary{cursor:pointer;font-weight:600;padding:2px 0 8px}
+.steps{margin:0 0 8px;padding-left:20px}
+.steps li{margin-bottom:8px}
+.act2{border:1px solid var(--acc);background:transparent;color:var(--acc);border-radius:10px;padding:8px 14px;font-weight:600;cursor:pointer}
+.act2:disabled{opacity:.5;cursor:default}
 .mx{width:100%;border-collapse:separate;border-spacing:3px;table-layout:fixed;margin:0 0 6px}
 .mx th{font-size:12px;font-weight:600;color:var(--mute);padding:2px 0}
 .mx th:first-child{width:42px;text-align:left}
@@ -52,16 +67,16 @@ header{flex:none;background:var(--card);border-bottom:1px solid var(--line);padd
 #pick b{font-size:14px}
 .chk{display:flex;gap:8px;align-items:flex-start;margin:0 0 10px;cursor:pointer}
 .chk input{margin:2px 0 0;flex:none;width:16px;height:16px;accent-color:var(--me)}
-#ap{width:100%;border:0;border-radius:10px;background:var(--me);color:#fff;padding:10px;font-weight:600;cursor:pointer}
+#ap{width:100%;font-size:15px;border:0;border-radius:10px;background:var(--me);color:#fff;padding:10px;font-weight:600;cursor:pointer}
 #ap:disabled{opacity:.5;cursor:default}
-#res{margin:8px 0 0!important;font-weight:600}
-#res:empty{display:none}
-#res.ok{color:var(--ok)}#res.bad{color:var(--bad)}#res.busy{color:var(--warn)}
+.res{margin:8px 0 0!important;font-weight:600}
+.res:empty{display:none}
+.res.ok{color:var(--ok)}.res.bad{color:var(--bad)}.res.busy{color:var(--warn)}
 #peers{list-style:none;margin:0;padding:0}
 #peers li{display:flex;justify-content:space-between;gap:8px;padding:3px 0;border-top:1px solid var(--line)}
 #peers li:first-child{border-top:0}
 #peers span{color:var(--mute);white-space:nowrap}
-main{flex:1;overflow-y:auto;padding:12px 10px;display:flex;flex-direction:column;gap:8px;-webkit-overflow-scrolling:touch}
+main{flex:1;padding:12px 10px;display:flex;flex-direction:column;gap:8px}
 .empty{margin:auto;text-align:center;color:var(--mute);max-width:280px}
 .m{max-width:82%;padding:7px 11px 6px;border-radius:14px;background:var(--them);border:1px solid var(--line);align-self:flex-start;box-shadow:0 1px 1px rgba(0,0,0,.04)}
 .m.out{align-self:flex-end;background:var(--me);color:var(--meFg);border-color:transparent}
@@ -72,17 +87,31 @@ main{flex:1;overflow-y:auto;padding:12px 10px;display:flex;flex-direction:column
 .ft{font-size:11.5px;color:var(--mute);margin-top:3px;text-align:right;font-variant-numeric:tabular-nums}
 .out .ft{color:rgba(255,255,255,.8)}
 .ft .bad{color:#ffd2cc;font-weight:600}
+.code{font:600 14px/1.5 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.06em;color:var(--mute);overflow-wrap:anywhere;margin-top:2px}
+.out .code{color:rgba(255,255,255,.85)}
 .day{align-self:center;font-size:12px;color:var(--mute);padding:2px 10px}
-form{background:var(--card);border-top:1px solid var(--line);padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+#loc{display:flex;align-items:center;gap:10px;margin-top:8px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;font-size:13px}
+#loc div{flex:1;min-width:0}
+#loc b{display:block;font-size:15px;font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
+#loc small{color:var(--mute)}
+#mb{padding:2px 4px 8px;font-size:13px}
+#mb .row{align-items:center}
+#mst{flex:1;min-width:0;font-weight:600}
+#mst.hot{color:var(--ok)}#mst.tx{color:var(--warn)}
+#mlv{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;margin-top:4px}
+#mlive{font-size:17px;font-weight:600;overflow-wrap:anywhere}
+.meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:6px}
+.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .3s}
+form{position:sticky;bottom:0;z-index:4;background:var(--card);border-top:1px solid var(--line);padding:8px 10px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
 .row{display:flex;gap:8px;align-items:flex-end}
 #name{width:100%;border:0;background:transparent;font-size:13px;color:var(--mute);padding:2px 4px 6px;outline:none}
 #t{flex:1;resize:none;border:1px solid var(--line);border-radius:20px;padding:9px 14px;background:var(--bg);max-height:120px;outline:none;line-height:1.35;overflow-y:hidden}
 #t:focus{border-color:var(--acc)}
 #sb{border:0;border-radius:20px;background:var(--me);color:#fff;padding:9px 16px;font-weight:600;cursor:pointer}
 #sb:disabled{opacity:.5}
-#cnt{font-size:11px;color:var(--mute);text-align:right;padding:3px 6px 0}
+#cnt{font-size:11.5px;color:var(--mute);text-align:right;padding:3px 6px 0;overflow-wrap:anywhere}
 #cnt.over{color:var(--bad)}
-#toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;max-width:90%;display:none}
+#toast{position:fixed;z-index:9;left:50%;bottom:130px;transform:translateX(-50%);background:var(--bad);color:#fff;padding:8px 14px;border-radius:8px;font-size:13px;max-width:90%;display:none}
 #toast.ok{background:var(--me)}
 </style>
 </head>
@@ -91,29 +120,75 @@ form{background:var(--card);border-top:1px solid var(--line);padding:8px 10px;pa
   <div class="bar">
     <span id="dot" class="dot"></span>
     <div class="ttl"><b id="ssid">LoRa Chat</b></div>
-    <button id="lb" class="btn" type="button" aria-expanded="false" aria-controls="cfg" title="Active LoRa settings - tap to change" hidden></button>
-    <button id="ib" class="btn" type="button" aria-expanded="false" aria-controls="info">Status</button>
+    <button id="lb" class="btn" type="button" title="Radio settings" hidden></button>
+    <button id="ib" class="btn" type="button">Status</button>
+    <button id="cb" class="btn" type="button" hidden>Back to chat</button>
   </div>
   <small id="sub">Connecting to device…</small>
-  <section id="cfg" hidden>
-    <div id="now"></div>
-    <h4>Spreading factor and bandwidth</h4>
-    <p>Each box shows the <b>estimated line-of-sight range</b> (theoretical, not a guaranteed field range) and the time a short message is on the air.</p>
-    <table class="mx" id="mx"></table>
-    <p class="note" id="model"></p>
+  <div id="loc" hidden><div><small id="locw"></small><b id="locc"></b></div><button id="locb" class="btn" type="button">Copy</button></div>
+</header>
+
+<section id="cfg" class="pg" hidden>
+  <h4 style="margin-top:0">How should this board talk?</h4>
+  <div class="seg" id="mode">
+    <label><input type="radio" name="mode" value="0"><span><b>LoRa</b><small>text, with receipts</small></span></label>
+    <label><input type="radio" name="mode" value="1"><span><b>Morse</b><small>real radio beeps</small></span></label>
+  </div>
+  <p class="note">Both boards must be in the same mode, or they cannot hear each other. Switch the other board on its own page, or with its button: press once for the Wi-Fi screen, then hold for 2 seconds.</p>
+  <p id="mres" class="res" role="status"></p>
+
+  <div id="lo">
+    <div id="now" class="now"></div>
+    <h4>Fast or far?</h4>
+    <div class="seg" id="pre"></div>
+    <p class="note">The distance is a calculated estimate for open land with nothing in between. Houses, trees and hills make it shorter.</p>
+    <details id="adv"><summary>Advanced: choose the exact settings</summary>
+      <p class="note">SF (spreading factor) down the side, bandwidth in kHz along the top. Each box shows the estimated distance and how long a short message takes.</p>
+      <table class="mx" id="mx"></table>
+      <p class="note" id="model"></p>
+    </details>
     <p id="pick"></p>
     <label class="chk" id="syl"><input type="checkbox" id="sy" checked><span id="syt"></span></label>
     <button id="ap" type="button" disabled>Apply and save</button>
-    <p id="res" role="status"></p>
-  </section>
-  <section id="info" hidden>
-    <dl class="grid" id="stats"></dl>
-    <h4>Devices heard over LoRa</h4>
-    <ul id="peers"></ul>
-  </section>
-</header>
-<main id="log" aria-live="polite"><p class="empty" id="empty">No messages yet.<br>Anything you send is broadcast over LoRa to every LoRa Chat device in range.</p></main>
+    <p id="res" class="res" role="status"></p>
+  </div>
+
+  <div id="ms" hidden>
+    <div id="mnow" class="now"></div>
+    <h4>How narrow should it listen?</h4>
+    <div class="seg" id="wid">
+      <label><input type="radio" name="wid" value="0"><span><b>4.8 kHz</b><small>least noise</small></span></label>
+      <label><input type="radio" name="wid" value="1"><span><b>9.7 kHz</b><small>start here</small></span></label>
+      <label><input type="radio" name="wid" value="2"><span><b>19.5 kHz</b><small>most noise</small></span></label>
+    </div>
+    <p class="note">Narrower lets less noise in, so it can hear weaker beeps. But the other board's beep must fit inside. If 4.8 kHz hears nothing and 9.7 kHz does, tune first (below).</p>
+    <h4>Channel</h4>
+    <div class="seg" id="chn"></div>
+    <p class="note">Must be the same on both boards. The number under each channel is its noise in dBm: −125 is quieter than −110.</p>
+    <button id="scan" class="act2" type="button">Check noise on all channels</button>
+    <h4>Tune to the other board</h4>
+    <ol class="steps">
+      <li>On the <b>other</b> board's page, press this button. It beeps for one minute.<br><button id="tone" class="act2" type="button" style="margin-top:6px">Send a long beep</button></li>
+      <li>On <b>this</b> board's page, press this one. It finds the beep and remembers where it is.<br><button id="tune" class="act2" type="button" style="margin-top:6px">Find the long beep</button> <button id="untune" class="act2" type="button" style="margin-top:6px" hidden>Forget tuning</button></li>
+    </ol>
+    <p id="tres" class="res" role="status"></p>
+  </div>
+</section>
+
+<section id="info" class="pg" hidden>
+  <dl class="grid" id="stats"></dl>
+  <div id="devs"><h4>Devices heard over LoRa</h4>
+  <ul id="peers"></ul></div>
+</section>
+
+<main id="log" aria-live="polite"></main>
 <form id="f" autocomplete="off">
+  <div id="mb" hidden>
+    <div class="row"><div id="mst"></div><button id="mstop" class="btn" type="button" hidden>Stop</button></div>
+    <div id="mlive"></div>
+    <div class="meter"><i id="mbar"></i></div>
+    <div id="mlv"></div>
+  </div>
   <input id="name" maxlength="32" placeholder="Your name (tap to set)" aria-label="Your name">
   <div class="row">
     <textarea id="t" rows="1" placeholder="Message" aria-label="Message"></textarea>
@@ -127,7 +202,7 @@ form{background:var(--card);border-top:1px solid var(--line);padding:8px 10px;pa
 "use strict";
 var $=function(i){return document.getElementById(i)};
 var MAXT=200,MAXN=16,enc=new TextEncoder();
-var rev=0,st=null,msgs={},node=null,busy=false,fails=0,lastUp=0,openInfo=false,openCfg=false;
+var rev=0,st=null,msgs={},node=null,busy=false,fails=0,lastUp=0,view="chat";
 
 function bytes(s){return enc.encode(s).length}
 function clip(s,n){var a=Array.from(s);while(a.length&&bytes(a.join(""))>n)a.pop();return a.join("")}
@@ -137,6 +212,49 @@ function ago(ms){var s=Math.round(ms/1000);if(s<60)return s+" s ago";if(s<3600)r
 function dur(ms){var s=Math.floor(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60);return(h?h+"h ":"")+m+"m "+(s%60)+"s"}
 function hhmm(d){return d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}
 function snr(x){return(x/4).toFixed(1)}
+function post(url,data){
+  return fetch(url,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(data).toString()})
+  .then(function(r){return r.json().catch(function(){return{ok:false,err:"HTTP "+r.status}})})
+  .then(function(j){if(!j.ok)throw new Error(j.err||"Failed");return j});
+}
+
+/* ---------- scrolling ----------
+ * Android opens this page in its Wi-Fi sign-in window. That window reloads the page on every
+ * downward swipe that starts while the page itself is at the very top, even if the finger is on
+ * something that could scroll. So only the page scrolls here, and it never rests at the very top. */
+var touching=false,guardT,doc=document.scrollingElement||document.documentElement;
+function guard(){clearTimeout(guardT);guardT=setTimeout(function(){if(!touching&&window.scrollY<2)window.scrollTo(0,2)},60)}
+["touchstart","touchend","touchcancel"].forEach(function(e){document.addEventListener(e,function(ev){touching=ev.touches.length>0;guard()},{passive:true})});
+["scroll","resize","load","pageshow"].forEach(function(e){window.addEventListener(e,guard,{passive:true})});
+function atEnd(){return doc.scrollHeight-window.scrollY-window.innerHeight<90}
+function toEnd(){window.scrollTo(0,doc.scrollHeight);guard()}
+
+/* ---------- Morse ---------- */
+var CODE={A:".-",B:"-...",C:"-.-.",D:"-..",E:".",F:"..-.",G:"--.",H:"....",I:"..",J:".---",K:"-.-",L:".-..",M:"--",N:"-.",O:"---",P:".--.",Q:"--.-",R:".-.",S:"...",T:"-",U:"..-",V:"...-",W:".--",X:"-..-",Y:"-.--",Z:"--..","0":"-----","1":".----","2":"..---","3":"...--","4":"....-","5":".....","6":"-....","7":"--...","8":"---..","9":"----.",".":".-.-.-",",":"--..--","?":"..--..","'":".----.","!":"-.-.--","/":"-..-.","(":"-.--.",")":"-.--.-","&":".-...",":":"---...","=":"-...-","+":".-.-.","-":"-....-",'"':".-..-.","@":".--.-."};
+function morse(){return!!st&&st.mode==="morse"}
+/* received: a "?" stands for a letter that was not clear */
+function code(t,received){return t.toUpperCase().split(" ").map(function(w){return Array.from(w).map(function(c){return received&&c==="?"?"?":CODE[c]||""}).filter(Boolean).join(" ")}).join(" / ").replace(/\./g,"·").replace(/-/g,"–")}
+function units(t){var n=0;t.toUpperCase().split(/\s+/).forEach(function(w,i){if(i)n+=4;Array.from(w).forEach(function(c){(CODE[c]||"").split("").forEach(function(e){n+=e==="-"?4:2});n+=2})});return Math.max(0,n-3)}
+function isCode(t){return/[.\-_·•–—−…]/.test(t)&&/^[.\-_·•–—−…\/|\s]+$/.test(t)}
+function dbm(x){return(x<0?"−":"")+Math.abs(x).toFixed(0)+" dBm"}
+
+function morseBar(){
+  var on=morse(),m=st&&st.mo;$("mb").hidden=!on;nameIn.hidden=on;
+  ta.placeholder=on?"Text, or dots and dashes":"Message";
+  if(!on)return;
+  var s=Math.ceil(m.left/1000),e=$("mst"),t={
+    learning:"Measuring the noise…",listening:"Listening for beeps",hearing:"Hearing beeps",checking:"Hearing it a second time, to be sure…",steady:"Hearing a long beep",
+    sending:"Sending “"+m.now+"” twice · "+s+" s",tone:"Sending a long beep · "+s+" s",tuning:"Looking for the long beep · "+s+" s",scanning:"Checking the noise · "+s+" s"}[m.st]||"Starting…";
+  if(!st.radio.ok)t="Radio error";
+  e.textContent=t+(m.q?" · "+m.q+" waiting":"");
+  e.className=/hearing|checking|steady/.test(m.st)?"hot":/sending|tone/.test(m.st)?"tx":"";
+  $("mstop").hidden=!(/sending|tone|tuning/.test(m.st)||m.q);
+  $("mlive").textContent=/hearing|checking/.test(m.st)?m.live||"…":"";
+  var tx=/sending|tone/.test(m.st),up=Math.max(0,m.peak-m.noise);
+  $("mbar").style.width=(tx?0:Math.min(100,up*1.6))+"%";
+  $("mlv").textContent=tx?"It cannot listen while it is sending.":"Noise "+dbm(m.noise)+" · now "+dbm(m.peak)+(up>=3?" ("+up.toFixed(0)+" dB above the noise)":"");
+}
+$("mstop").onclick=function(){post("/api/morse",{do:"stop"}).then(poll).catch(function(e){toast(e.message)})};
 
 var toastT;
 function toast(msg,ok){var t=$("toast");t.textContent=msg;t.className=ok?"ok":"";t.style.display="block";clearTimeout(toastT);toastT=setTimeout(function(){t.style.display="none"},4000)}
@@ -146,29 +264,65 @@ var nameIn=$("name");
 nameIn.value=store("lc_name")||"";
 nameIn.addEventListener("change",function(){nameIn.value=clip(nameIn.value.trim(),MAXN);store("lc_name",nameIn.value)});
 
-/* ---------- status ---------- */
-function panels(info,cfg){
-  openInfo=info;openCfg=cfg;$("info").hidden=!info;$("cfg").hidden=!cfg;
-  $("ib").setAttribute("aria-expanded",info);$("lb").setAttribute("aria-expanded",cfg);
-  if(st){if(info)stats();if(cfg)openLora()}
+/* ---------- pages ---------- */
+var chatY=0;
+function show(v){
+  if(v===view)return;
+  var stay=view==="chat"&&!atEnd();if(view==="chat")chatY=stay?window.scrollY:-1;
+  view=v;
+  $("cfg").hidden=v!=="cfg";$("info").hidden=v!=="info";$("log").hidden=$("f").hidden=v!=="chat";
+  $("cb").hidden=v==="chat";$("ib").hidden=v!=="chat";$("lb").hidden=v!=="chat"||!st;
+  paint();
+  if(v!=="chat")window.scrollTo(0,2);else if(chatY<0)toEnd();else window.scrollTo(0,chatY);
+  guard();
 }
-$("ib").onclick=function(){panels(!openInfo,false)};
-$("lb").onclick=function(){panels(false,!openCfg)};
+$("ib").onclick=function(){show("info")};
+$("lb").onclick=function(){show("cfg")};
+$("cb").onclick=function(){show("chat")};
+/* Bring everything that is visible up to date */
+function paint(){
+  if(!st)return;
+  var h=doc.scrollHeight,near=view==="chat"&&atEnd();
+  header(true);morseBar();count();
+  if(near&&doc.scrollHeight!==h)toEnd();
+  if(view==="info")stats();
+  if(view==="cfg"){modeView();if(morse())morseView();else openLora()}
+}
 
+/* ---------- status ---------- */
 function header(online){
   var dot=$("dot"),sub=$("sub");
   if(!online){dot.className="dot bad";sub.textContent=fails>2?"Device unreachable – check the Wi-Fi connection":"Reconnecting…";return}
   $("ssid").textContent=st.ssid;
-  var r=st.radio,np=st.peers.length;
-  $("lb").hidden=false;$("lb").textContent="SF"+r.sf+" · "+khz(r.bw)+" kHz";
-  if(!r.ok){dot.className="dot bad";sub.textContent="LoRa radio error ("+r.state+") – messages cannot be sent";return}
+  var r=st.radio,np=st.peers.length,L=st.loc;
+  $("lb").hidden=view!=="chat";$("lb").textContent=morse()?"Morse · Ch "+(st.mo.ch+1):(preset(r)||"SF"+r.sf+" · "+khz(r.bw)+" kHz");
+  $("loc").hidden=!L||view!=="chat";
+  if(L){$("locw").textContent=L.name+"’s location · "+ago(L.ago);$("locc").textContent=L.lat+", "+L.lon}
+  if(!r.ok){dot.className="dot bad";sub.textContent="Radio error ("+r.state+") – messages cannot be sent";return}
+  if(st.switching){dot.className="dot warn";sub.textContent="Switching…";return}
+  if(morse()){var m=st.mo.st;dot.className="dot "+(/sending|tone/.test(m)?"warn":"ok");sub.textContent="Morse beeps · "+(st.mo.freq/1e6).toFixed(3)+" MHz · "+WIDTH[st.mo.width]+" kHz";return}
   if(st.cfg.phase!=="idle"){dot.className="dot warn";sub.textContent=progress(st.cfg);return}
   dot.className="dot "+(r.state==="tx"?"warn":"ok");
   sub.textContent=(r.state==="tx"?"Transmitting… · ":"LoRa listening · ")+np+(np===1?" device":" devices")+" nearby · "+(r.freq/1e6).toFixed(3)+" MHz"+(st.q?" · "+st.q+" queued":"");
 }
 
+$("locb").onclick=function(){
+  var t=$("locc").textContent,a=el("textarea");       /* the clipboard API needs https */
+  a.value=t;a.style.cssText="position:fixed;opacity:0";document.body.appendChild(a);a.select();
+  var ok=false;try{ok=document.execCommand("copy")}catch(e){}
+  a.remove();toast(ok?"Copied "+t:"Could not copy. Press and hold the numbers instead.",ok);
+};
 function stats(){
-  var r=st.radio,c=st.cnt,L=st.last,rows=[
+  var r=st.radio,c=st.cnt,L=st.last,m=st.mo,rows=morse()?[
+    ["Device",st.ssid+" (node "+st.node+")"],
+    ["Mode","Morse beeps, 15 words per minute"],
+    ["Radio",(m.freq/1e6).toFixed(3)+" MHz · listening "+WIDTH[m.width]+" kHz wide · "+r.pwr+" dBm"],
+    ["Tuning",m.off?hz(m.off):"none"],
+    ["Noise",m.noise.toFixed(1)+" dBm"],
+    ["Messages","sent "+m.sent+" · heard "+m.heard],
+    ["Ignored",m.rej+" (beeps that were not a message)"],
+    ["Wi-Fi",st.wifi+" phone"+(st.wifi===1?"":"s")+" connected"],
+    ["Uptime",dur(st.up)]]:[
     ["Device",st.ssid+" (node "+st.node+")"],
     ["LoRa",r.ok?(r.state==="tx"?"transmitting":"OK, listening"):"ERROR ("+r.state+")"],
     ["Radio",(r.freq/1e6).toFixed(3)+" MHz · SF"+r.sf+" · BW "+khz(r.bw)+" kHz · CR 4/"+r.cr+" · "+r.pwr+" dBm"],
@@ -180,6 +334,7 @@ function stats(){
     ["Uptime",dur(st.up)]];
   var dl=$("stats");dl.textContent="";
   rows.forEach(function(r){dl.appendChild(el("dt",null,r[0]));dl.appendChild(el("dd",null,r[1]))});
+  $("devs").hidden=morse();
   var ul=$("peers");ul.textContent="";
   if(!st.peers.length)ul.appendChild(el("li",null,"None heard on the current LoRa settings yet."+(r.hello?" Devices appear when they transmit (beacon every ~"+r.hello+" s).":"")));
   st.peers.sort(function(a,b){return a.ago-b.ago}).forEach(function(p){
@@ -187,7 +342,52 @@ function stats(){
     li.appendChild(el("span",null,p.rssi+" dBm · "+snr(p.snr4)+" dB · "+ago(p.ago)));ul.appendChild(li)});
 }
 
+/* ---------- LoRa or Morse ---------- */
+var WIDTH=["4.8","9.7","19.5"],wantMode=null,tunes=null;
+function hz(o){return(o>0?"+":"−")+(Math.abs(o)/1000).toFixed(2)+" kHz"}
+function radios(id,v,off){Array.prototype.forEach.call($(id).querySelectorAll("input"),function(i){i.checked=i.value===String(v);i.disabled=off})}
+function modeView(){
+  if(wantMode!==null&&!st.switching&&morse()===wantMode)wantMode=null;
+  radios("mode",(wantMode===null?morse():wantMode)?1:0,wantMode!==null||st.cfg.phase!=="idle");
+  $("lo").hidden=morse();$("ms").hidden=!morse();
+}
+$("mode").addEventListener("change",function(e){
+  var on=e.target.value==="1",r=$("mres");wantMode=on;r.textContent="";modeView();
+  post("/api/mode",{morse:on?1:0}).then(function(){setTimeout(poll,300);setTimeout(function(){if(wantMode===on){wantMode=null;poll()}},6000)})
+  .catch(function(x){wantMode=null;r.className="res bad";r.textContent="Not switched: "+x.message;modeView()});
+});
+function chans(){
+  var c=$("chn");if(c.childNodes.length)return;
+  st.mo.chans.forEach(function(o,i){var l=el("label"),n=el("input"),s=el("span");n.type="radio";n.name="chn";n.value=i;n.setAttribute("aria-label","Channel "+(i+1));
+    s.appendChild(el("b",null,String(i+1)));s.appendChild(el("small"));l.appendChild(n);l.appendChild(s);c.appendChild(l)});
+}
+function morseView(){
+  var m=st.mo,busy=/sending|tone|tuning|scanning/.test(m.st),n=$("mnow"),tone=m.st==="tone",tun=m.st==="tuning";
+  chans();radios("wid",m.width,busy);radios("chn",m.ch,busy);
+  Array.prototype.forEach.call($("chn").querySelectorAll("small"),function(e,i){var o=m.chans[i];e.textContent=o.avg===undefined?"":"−"+Math.abs(o.avg).toFixed(0)});
+  n.className="now"+(st.radio.ok?busy?" busy":"":" bad");n.textContent="";
+  n.appendChild(el("b",null,"Channel "+(m.ch+1)+" · "+(m.freq/1e6).toFixed(3)+" MHz"));
+  n.appendChild(el("small",null,"Listening "+WIDTH[m.width]+" kHz wide · noise "+dbm(m.noise)+" · now "+dbm(m.peak)));
+  n.appendChild(el("small",null,"Speed: 15 words per minute, the same on every board"));
+  $("scan").disabled=busy;$("scan").textContent=m.st==="scanning"?"Checking… "+Math.ceil(m.left/1000)+" s":"Check noise on all channels";
+  $("tone").disabled=busy&&!tone;$("tone").textContent=tone?"Stop the long beep ("+Math.ceil(m.left/1000)+" s)":"Send a long beep";
+  $("tune").disabled=busy&&!tun;$("tune").textContent=tun?"Stop looking ("+Math.ceil(m.left/1000)+" s)":"Find the long beep";
+  $("untune").hidden=!m.off;$("untune").disabled=busy;
+  var t=$("tres");
+  if(tunes===null)tunes=m.tunes;
+  if(m.tunes!==tunes){tunes=m.tunes;t.className="res "+(m.tuneok?"ok":"bad");
+    t.textContent=m.tuneok?"Found it. The other board is "+(m.off?hz(m.off)+" away":"exactly in the middle")+". Saved. Now try 4.8 kHz.":"No long beep found. Is the other board sending it, on the same channel?"}
+}
+function mcmd(data){return function(){$("tres").textContent="";post("/api/morse",typeof data==="function"?data():data).then(function(){setTimeout(poll,150)}).catch(function(e){toast(e.message);poll()})}}
+$("scan").onclick=mcmd({do:"scan"});$("untune").onclick=mcmd({do:"untune"});
+$("tone").onclick=mcmd(function(){return{do:st.mo.st==="tone"?"stop":"tone"}});
+$("tune").onclick=mcmd(function(){return{do:st.mo.st==="tuning"?"stop":"tune"}});
+$("wid").addEventListener("change",function(e){mcmd({do:"width",v:e.target.value})()});
+$("chn").addEventListener("change",function(e){mcmd({do:"channel",v:e.target.value})()});
+
 /* ---------- LoRa settings ---------- */
+var PRE=[["Fast",9,125000],["Normal",11,125000],["Far",12,62500]];
+function preset(o){var p=PRE.filter(function(p){return p[1]===o.sf&&p[2]===o.bw})[0];return p?p[0]:""}
 var lora=null,sel=null,cfgCount=null,loading=false;
 function khz(bw){return String(bw/1000)}
 function mode(o){return"SF"+o.sf+" · "+khz(o.bw)+" kHz"}
@@ -220,8 +420,8 @@ function cfgResult(){
   var c=st.cfg,first=cfgCount===null,done=!first&&c.count!==cfgCount;
   if(c.phase==="idle"||first)cfgCount=c.count;
   if(!done||c.phase!=="idle")return;
-  var o=outcome(c),e=$("res");e.className=o[0]?"ok":"bad";e.textContent=o[1];
-  if(!openCfg)toast(o[1],o[0]);
+  var o=outcome(c),e=$("res");e.className="res "+(o[0]?"ok":"bad");e.textContent=o[1];
+  if(view!=="cfg")toast(o[1],o[0]);
   if(c.res==="local"||c.res==="synced")sel=null;
 }
 
@@ -229,8 +429,8 @@ function openLora(){
   if(!lora&&!loading){
     loading=true;$("now").textContent="Loading…";
     fetch("/api/lora",{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()})
-    .then(function(j){lora=j;grid()}).catch(function(){if(openCfg)$("now").textContent="Could not load the settings – retrying…"})
-    .then(function(){loading=false;if(lora&&openCfg)cfgView()});
+    .then(function(j){lora=j;grid()}).catch(function(){if(view==="cfg")$("now").textContent="Could not load the settings – retrying…"})
+    .then(function(){loading=false;if(lora&&view==="cfg")cfgView()});
   }else if(lora)cfgView();
 }
 
@@ -247,22 +447,30 @@ function grid(){
       s.appendChild(el("b",null,km(o.range)));s.appendChild(o.tag=el("small"));o.input=i;o.box=s;
       l.appendChild(i);l.appendChild(s);td.appendChild(l);tr.appendChild(td)});
     t.appendChild(tr)});
+  var q=$("pre");q.textContent="";
+  PRE.forEach(function(p){
+    var o=opt(p[1],p[2]);if(!o)return;
+    var l=el("label"),i=el("input"),s=el("span");i.type="radio";i.name="pre";i.value=p[1]+"/"+p[2];
+    i.onchange=function(){sel=o;$("res").textContent="";cfgView()};
+    s.appendChild(el("b",null,p[0]));s.appendChild(el("small",null,"~"+km(o.range)));s.appendChild(el("small",null,sec(o.short)+" each"));
+    l.appendChild(i);l.appendChild(s);q.appendChild(l)});
   $("model").textContent="How the range is estimated: link budget with "+L.pwr+" dBm transmit power, "+L.gain+" dBi antennas "+(L.height/100)+" m above flat, open ground at both ends, CR 4/"+L.cr+", the SX1262's receiver sensitivity and "+L.margin+" dB fade margin. Buildings, trees, hills and interference reduce the range; raising the antennas extends it. Test on site before relying on it.";
 }
 
 function cfgView(){
   if(!lora||!st)return;
   var r=st.radio,c=st.cfg,busy=c.phase!=="idle",act=opt(r.sf,r.bw),now=$("now"),cur=sel||act;
-  now.className=!r.ok?"bad":busy?"busy":"";now.textContent="";
-  now.appendChild(el("b",null,"Active now: "+mode(r)));
+  now.className="now"+(!r.ok?" bad":busy?" busy":"");now.textContent="";
+  now.appendChild(el("b",null,"Now: "+(preset(r)?preset(r)+" ("+mode(r)+")":mode(r))));
   now.appendChild(el("small",null,(act?"Estimated range "+km(act.range)+" line of sight · ":"")+"CR 4/"+r.cr+" · "+r.pwr+" dBm · "+(r.freq/1e6).toFixed(3)+" MHz"));
   now.appendChild(el("small",null,!r.ok?"LoRa radio error ("+r.state+")":r.air?"Last transmission: "+r.took+" ms measured, "+r.air+" ms expected for these settings":"Nothing sent on these settings yet"));
   lora.opts.forEach(function(o){
     var a=o===act;o.box.className=a?"act":"";o.tag.textContent=a?"active":sec(o.short);
     o.input.checked=o===cur;o.input.disabled=busy});
+  radios("pre",cur?cur.sf+"/"+cur.bw:"",busy);
   var p=$("pick");p.textContent="";
   if(cur){
-    p.appendChild(el("b",null,mode(cur)+(cur===act?" (active)":"")));p.appendChild(el("br"));
+    p.appendChild(el("b",null,(preset(cur)?preset(cur)+" · ":"")+mode(cur)+(cur===act?" (active)":"")));p.appendChild(el("br"));
     p.appendChild(document.createTextNode("Est. range "+km(cur.range)+" · sensitivity "+cur.sens.toFixed(1)+" dBm · "+(cur.bps/1000).toFixed(2)+" kbit/s · short message "+sec(cur.short)+", longest message "+sec(cur.long)+" on the air"+
       (act&&cur!==act?". Compared with now: "+(cur.range/act.range).toFixed(1)+"× the range, "+(cur.short/act.short).toFixed(1)+"× the time on the air":"")+"."));
   }
@@ -271,49 +479,50 @@ function cfgView(){
   $("syt").textContent=(n?"Also switch the "+boards(n)+" nearby ("+near.join(", ")+"). Boards only hear each other on identical settings.":"No other board heard recently: only this board will change. Set every other board to the same values, or they will not hear each other.")+
     (quiet.length?" Not heard for a while and not included: "+quiet.join(", ")+".":"");
   var ap=$("ap");ap.disabled=busy||!r.ok||!cur||cur===act;
-  ap.textContent=busy?"Changing…":!cur||cur===act?"Select other settings to apply":"Apply and save "+mode(cur);
-  if(busy){$("res").className="busy";$("res").textContent=progress(c)}
+  ap.textContent=busy?"Changing…":!cur||cur===act?"This is what you use now":"Use "+(preset(cur)||mode(cur));
+  if(busy){$("res").className="res busy";$("res").textContent=progress(c)}
 }
 
 $("ap").onclick=function(){
   if(!sel)return;
   this.disabled=true;
-  fetch("/api/lora",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({sf:sel.sf,bw:sel.bw,sync:$("sy").checked?1:0}).toString()})
-  .then(function(r){return r.json().catch(function(){return{ok:false,err:"HTTP "+r.status}})})
-  .then(function(j){if(!j.ok)throw new Error(j.err||"Failed");$("res").textContent="";poll()})
-  .catch(function(e){$("res").className="bad";$("res").textContent="Not changed: "+(e.message||"device unreachable");cfgView()});
+  post("/api/lora",{sf:sel.sf,bw:sel.bw,sync:$("sy").checked?1:0}).then(function(){$("res").textContent="";poll()})
+  .catch(function(e){$("res").className="res bad";$("res").textContent="Not changed: "+(e.message||"device unreachable");cfgView()});
 };
 
 /* ---------- messages ---------- */
-var ST={queued:"Queued",sending:"Sending…",sent:"Sent · waiting for ACK",noack:"Sent · no ACK received",failed:"Not sent"};
+var ST={queued:"Queued",sending:"Sending…",sent:"Sent · waiting for ACK",noack:"Sent · no ACK received",failed:"Not sent",stopped:"Stopped"};
+var HEARD=["","heard only once","heard twice","heard twice, both the same"];
 function foot(m){
   var t=hhmm(new Date(m.ts));
+  if(m.kind)return t+" · "+(m.out?m.st==="sent"?"Sent as beeps (Morse has no receipts)":m.st==="sending"?"Sending beeps…":ST[m.st]||m.st:
+    m.rssi+" dBm · "+(m.snr4>=127?"30+":Math.round(m.snr4/4))+" dB above noise · "+HEARD[m.kind]);
   if(!m.out)return t+" · "+m.rssi+" dBm · SNR "+snr(m.snr4)+" dB";
   var s=m.st==="delivered"?"✓✓ Received by "+m.acks+(m.acks===1?" device":" devices"):(ST[m.st]||m.st);
   if(m.tries>1)s+=" · "+m.tries+" tries";
   return t+" · "+s;
 }
 function render(){
-  var log=$("log"),near=log.scrollHeight-log.scrollTop-log.clientHeight<80;
+  var log=$("log"),near=view==="chat"&&atEnd();
   var list=Object.keys(msgs).map(function(k){return msgs[k]}).sort(function(a,b){return a.seq-b.seq});
   log.textContent="";
-  if(!list.length){var e=el("p","empty");e.appendChild(document.createTextNode("No messages yet."));e.appendChild(el("br"));e.appendChild(document.createTextNode("Anything you send is broadcast over LoRa to every LoRa Chat device in range."));log.appendChild(e);return}
+  if(!list.length){var e=el("p","empty");e.appendChild(document.createTextNode("No messages yet."));e.appendChild(el("br"));e.appendChild(document.createTextNode(morse()?"Type below. The board sends it as real Morse beeps, twice.":"Anything you send goes over LoRa to every board in range."));log.appendChild(e);return}
   var lastDay="";
   list.forEach(function(m){
     var d=new Date(m.ts).toDateString();
     if(d!==lastDay){lastDay=d;log.appendChild(el("div","day",d===new Date().toDateString()?"Today":d))}
     var b=el("div","m"+(m.out?" out":"")),who=el("div","who",m.out?(m.name||"You"):(m.name||"Unknown"));
-    who.appendChild(el("span",null,m.out?" · this device":" · #"+m.sid));
-    b.appendChild(who);b.appendChild(el("div","txt",m.text));
+    who.appendChild(el("span",null,m.out?m.kind?" · sent":" · this device":m.kind?" · beeps heard":" · #"+m.sid));
+    b.appendChild(who);b.appendChild(el("div","txt",m.text));if(m.kind)b.appendChild(el("div","code",code(m.text,!m.out)));
     var f=el("div","ft",foot(m));if(m.out&&(m.st==="failed"||m.st==="noack"))f.className="ft bad";
     b.appendChild(f);log.appendChild(b);
   });
-  if(near)log.scrollTop=log.scrollHeight;
+  if(near)toEnd();
 }
 
-function reset(){msgs={};rev=0;lora=sel=cfgCount=null;$("res").textContent="";render()}
+function reset(){msgs={};rev=0;lora=sel=cfgCount=wantMode=tunes=null;$("res").textContent="";render()}
 
-var again=false;
+var again=false,lastMode=null;
 function poll(){
   if(busy)return;busy=true;
   var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){ctl&&ctl.abort()},6000);
@@ -326,8 +535,8 @@ function poll(){
     var now=Date.now(),changed=false;
     j.msgs.forEach(function(m){var old=msgs[m.seq];m.ts=old?old.ts:now-(j.up-m.up);msgs[m.seq]=m;changed=true});
     rev=j.rev;
-    if(changed||!document.querySelector(".m"))render();
-    cfgResult();header(true);if(openInfo)stats();if(openCfg)openLora();
+    if(changed||j.mode!==lastMode)render();
+    lastMode=j.mode;cfgResult();paint();
   })
   .catch(function(){fails++;header(false)})
   .then(function(){clearTimeout(tm);busy=false;if(again){again=false;poll()}});
@@ -335,26 +544,30 @@ function poll(){
 
 /* ---------- compose ---------- */
 var ta=$("t"),sb=$("sb"),cnt=$("cnt");
-function count(){var n=bytes(ta.value.trim());cnt.textContent=n+" / "+MAXT;cnt.className=n>MAXT?"over":"";ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight,120)+"px";ta.style.overflowY=ta.scrollHeight>120?"auto":"hidden"}
+function count(){
+  var v=ta.value.trim(),n=bytes(v);cnt.className="";
+  if(!morse()){cnt.textContent=n+" / "+MAXT;cnt.className=n>MAXT?"over":""}
+  else if(!v)cnt.textContent="Sent twice, at a fixed speed. Keep it short.";
+  else if(isCode(v))cnt.textContent="Morse code: one space between letters, / between words";
+  else{var u=units(v),s=Math.round((2*u+14)*.08);cnt.textContent=u>500?"Too long for Morse":code(v)+" · "+s+" s";cnt.className=u>500?"over":""}
+  ta.style.height="auto";ta.style.height=Math.min(ta.scrollHeight,120)+"px";ta.style.overflowY=ta.scrollHeight>120?"auto":"hidden"}
 ta.addEventListener("input",count);
 ta.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
 $("f").addEventListener("submit",function(e){e.preventDefault();send()});
 
 function send(){
-  var text=ta.value.replace(/\s+/g," ").trim();
+  var text=ta.value.replace(/[\r\n]+/g," ").trim();if(!isCode(text))text=text.replace(/\s+/g," ");
   if(!text)return;
-  if(bytes(text)>MAXT){toast("Message is too long ("+bytes(text)+" / "+MAXT+" bytes)");return}
+  if(!morse()&&bytes(text)>MAXT){toast("Message is too long ("+bytes(text)+" / "+MAXT+" bytes)");return}
   var name=clip((nameIn.value||"").trim(),MAXN);
   sb.disabled=true;
-  fetch("/api/send",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({name:name,text:text}).toString()})
-  .then(function(r){return r.json().catch(function(){return{ok:false,err:"HTTP "+r.status}})})
-  .then(function(j){if(!j.ok)throw new Error(j.err||"Send failed");ta.value="";count();poll()})
+  post("/api/send",{name:name,text:text}).then(function(){ta.value="";count();toEnd();poll()})
   .catch(function(e){toast("Not sent: "+(e.message||"device unreachable"))})
   .then(function(){sb.disabled=false;ta.focus()});
 }
 
 document.addEventListener("visibilitychange",function(){if(!document.hidden)poll()});
-setInterval(poll,1500);poll();count();
+var tick=0;setInterval(function(){if(morse()||++tick%3===0)poll()},500);poll();render();count();guard();
 })();
 </script>
 </body>

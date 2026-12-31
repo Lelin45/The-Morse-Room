@@ -5,10 +5,11 @@
  *   phone --Wi-Fi AP / HTTP--> this board --LoRa broadcast--> every board in range --> their phones
  *
  * Tasks:
- *   radio  (core 1, prio 6) - owns the SX1262: TX queue, RX, ACK/retry, de-duplication  [chat.c]
+ *   radio  (core 1, prio 6) - owns the SX1262: TX queue, RX, ACK/retry, de-duplication  [chat.c, morse.c]
  *   httpd  (default)        - chat page + JSON API, never touches the radio            [web.c]
  *   dns    (prio 3)         - captive portal DNS                                       [dns_server.c]
- *   main   (this)           - OLED status screen + PRG button test message
+ *   morse  (prio 2)         - turns recorded beeps into text (Morse mode)              [morse.c]
+ *   main   (this)           - OLED pages + PRG button
  */
 #include <inttypes.h>
 #include <stdio.h>
@@ -17,6 +18,7 @@
 #include "board.h"
 #include "chat.h"
 #include "dns_server.h"
+#include "morse.h"
 #include "msg_store.h"
 #include "oled.h"
 #include "web.h"
@@ -141,41 +143,170 @@ static void wifi_start_ap(void)
 
 /* ------------------------------------------------------------------ OLED + button */
 
-static void draw_screen(bool oled_ok)
+typedef enum { PAGE_MESSAGES = 0, PAGE_WIFI, PAGES } page_t;
+
+#define HOLD_MS 2000            /* PRG button: shorter = other page, longer = action of this page */
+
+static const char *state_word(const chat_status_t *st, const morse_status_t *mo)
 {
-    if (!oled_ok) {
-        return;
+    if (!st->radio_ok) {
+        return "ERROR";
     }
-    chat_status_t st;
+    if (st->morse) {
+        return mo->state == MORSE_ST_SENDING || mo->state == MORSE_ST_TONE ? "SEND" : "MORSE";
+    }
+    return st->cfg.phase != CHAT_CFG_IDLE ? "SYNC" : strcmp(st->radio_state, "tx") == 0 ? "SEND" : "LoRa";
+}
+
+/* Print text on row and, if it does not fit and lines > 1, on the following ones. Returns the next free row. */
+static int print_wrapped(int row, const char *text, int lines)
+{
+    /* The font has ASCII only: one column per character, not per byte */
+    size_t len = strlen(text);
+    for (int l = 0; l < lines && (l == 0 || len); l++) {
+        size_t n = 0;
+        for (int cols = 0; n < len; n++) {
+            if (((uint8_t)text[n] & 0xC0) != 0x80 && ++cols > OLED_COLS) {
+                break;
+            }
+        }
+        oled_row(row++, "%.*s", (int)n, text);
+        text += n;
+        len -= n;
+        while (*text == ' ') {
+            text++;
+            len--;
+        }
+    }
+    return row;
+}
+
+static void draw_messages(const chat_status_t *st, const morse_status_t *mo, int peers)
+{
+    static chat_msg_t last[2];
+    char right[12], line[PKT_NAME_MAX + PKT_TEXT_MAX + 4];
+    if (st->morse) {
+        snprintf(right, sizeof(right), "Ch %d", mo->channel + 1);
+    } else {
+        snprintf(right, sizeof(right), "Peers %d", peers);
+    }
+    oled_row(0, "%-5s%-6s%10s", g_app.short_id, state_word(st, mo), right);
+
+    int n = store_last_received(last, 2), row = 1;
+    if (n == 0 && !st->loc.at_ms) {
+        oled_row(1, "No messages yet");
+        oled_row(3, "Press: Wi-Fi page");
+        oled_row(4, "Hold:  send a test");
+    }
+    for (int i = 0; i < n; i++) {
+        snprintf(line, sizeof(line), "%s: %s", last[i].name[0] ? last[i].name : "?", last[i].text);
+        row = print_wrapped(row, line, i == 0 ? 2 : 1);
+    }
+    if (st->loc.at_ms) {
+        int64_t min = (esp_timer_get_time() / 1000 - st->loc.at_ms) / 60000;
+        oled_row(4, "%s's location:", st->loc.name);
+        oled_row(5, "%s, %s", st->loc.lat, st->loc.lon);
+        if (min < 1) {
+            oled_row(6, "just now");
+        } else if (min < 120) {
+            oled_row(6, "%d min ago", (int)min);
+        } else {
+            oled_row(6, "%d h ago", (int)(min / 60));
+        }
+    }
+    if (st->morse) {
+        size_t skip;
+        switch (mo->state) {
+        case MORSE_ST_SENDING:  oled_row(7, "> %.12s %ds", mo->sending, (int)(mo->left_ms / 1000)); break;
+        case MORSE_ST_TONE:     oled_row(7, "> long beep %ds", (int)(mo->left_ms / 1000)); break;
+        case MORSE_ST_HEARING:  /* the end of what came in so far */
+            skip = strlen(mo->live) > 12 ? strlen(mo->live) - 12 : 0;
+            oled_row(7, "Hearing: %s", mo->live + skip);
+            break;
+        case MORSE_ST_CHECKING: oled_row(7, "Hearing it again..."); break;
+        case MORSE_ST_STEADY:   oled_row(7, "Long beep %.0fdBm", mo->level); break;
+        case MORSE_ST_TUNING:   oled_row(7, "Tuning... %ds", (int)(mo->left_ms / 1000)); break;
+        case MORSE_ST_SCANNING: oled_row(7, "Checking noise..."); break;
+        default:                oled_row(7, "Noise %.0fdBm", mo->noise); break;
+        }
+    } else if (st->last_rx_ms) {
+        oled_row(7, "Signal %ddBm", st->last_rssi);
+    }
+}
+
+static void draw_wifi(const chat_status_t *st, const morse_status_t *mo)
+{
+    oled_row(0, "Wi-Fi: %d phone%s", app_wifi_clients(), app_wifi_clients() == 1 ? "" : "s");
+    int row = print_wrapped(1, g_app.ssid, 2);
+    if (g_app.open_network) {
+        oled_row(row++, "No password");
+    } else {
+        oled_row(row++, "Pass: %s", CONFIG_LORACHAT_AP_PASSWORD);
+    }
+    oled_row(row, "http://%s", g_app.ip_str);
+    if (st->morse) {
+        oled_row(5, "Morse %.3f MHz", mo->freq_hz / 1e6);
+        oled_row(6, "Sent %" PRIu32 " Heard %" PRIu32, mo->sent, mo->heard);
+        oled_row(7, "Hold: switch to LoRa");
+    } else {
+        oled_row(5, "%.3f SF%u BW%g", st->freq_hz / 1e6, st->sf, st->bw_hz / 1000.0);
+        oled_row(6, "TX%-4" PRIu32 " RX%-4" PRIu32, st->tx_ok, st->rx_ok);
+        oled_row(7, "Hold: switch to Morse");
+    }
+}
+
+/* Returns true if the screen shows something that changes quickly */
+static bool draw_screen(page_t page)
+{
+    static chat_status_t st;
+    static morse_status_t mo;
+    static chat_peer_t peers[CHAT_MAX_PEERS];
     chat_get_status(&st);
-    chat_peer_t peers[CHAT_MAX_PEERS];
+    morse_get_status(&mo, false);
     int np = chat_get_peers(peers, CHAT_MAX_PEERS, 15 * 60 * 1000);
 
     oled_clear();
-    oled_row(0, "%-16s%5s", g_app.ssid, !st.radio_ok ? "ERR" : strcmp(st.radio_state, "tx") == 0 ? "TX" :
-             st.cfg.phase != CHAT_CFG_IDLE ? "SYNC" : "LoRa");
-    if (g_app.open_network) {
-        oled_row(1, "Wi-Fi: open network");
+    if (page == PAGE_WIFI) {
+        draw_wifi(&st, &mo);
     } else {
-        oled_row(1, "Pass: %s", CONFIG_LORACHAT_AP_PASSWORD);
-    }
-    oled_row(2, "http://%s", g_app.ip_str);
-    oled_row(3, "%.3f SF%u BW%g", st.freq_hz / 1e6, st.sf, st.bw_hz / 1000.0);
-    oled_row(4, "TX%-4" PRIu32 " RX%-4" PRIu32 " Ph%d", st.tx_ok, st.rx_ok, app_wifi_clients());
-    if (st.last_rx_ms) {
-        oled_row(5, "Peers %d  %ddBm", np, st.last_rssi);
-    } else {
-        oled_row(5, "Peers %d", np);
-    }
-    if (st.last_text[0]) {
-        oled_row(6, "%.21s", st.last_text);
-        if (strlen(st.last_text) > OLED_COLS) {
-            oled_row(7, "%.21s", st.last_text + OLED_COLS);
-        }
-    } else {
-        oled_row(6, "PRG btn: test msg");
+        draw_messages(&st, &mo, np);
     }
     oled_flush();
+    return st.morse && mo.state > MORSE_ST_LISTENING;
+}
+
+static void send_test(void)
+{
+    static uint32_t no;
+    chat_status_t st;
+    chat_get_status(&st);
+    esp_err_t e = ESP_OK;
+    char text[96];
+    no++;
+    if (st.morse) {
+        char bad[12];
+        snprintf(text, sizeof(text), "TEST %" PRIu32, no);
+        morse_send(text, bad, NULL, NULL, &e);
+    } else {
+        char name[PKT_NAME_MAX + 1];
+        snprintf(name, sizeof(name), "Node-%s", g_app.short_id);
+        snprintf(text, sizeof(text), "Test #%" PRIu32 " from %s (PRG button)", no, g_app.ssid);
+        e = chat_send(name, text, NULL);
+    }
+    ESP_LOGI(TAG, "PRG button -> \"%s\": %s", text, e == ESP_OK ? "queued" : esp_err_to_name(e));
+}
+
+/* What holding the PRG button does depends on the page, which says so on the screen */
+static void hold_action(page_t page)
+{
+    if (page == PAGE_WIFI) {
+        chat_status_t st;
+        chat_get_status(&st);
+        esp_err_t e = chat_set_mode(!st.morse);
+        ESP_LOGI(TAG, "PRG button -> %s mode: %s", st.morse ? "LoRa" : "Morse", esp_err_to_name(e));
+    } else {
+        send_test();
+    }
 }
 
 /* ------------------------------------------------------------------ main */
@@ -221,29 +352,28 @@ void app_main(void)
 
     ESP_LOGI(TAG, "ready: join Wi-Fi \"%s\" and open http://%s/", g_app.ssid, g_app.ip_str);
 
+    /* PRG button: short press = next page, holding it = action of the page */
+    page_t page = PAGE_MESSAGES;
     int64_t next_draw = 0;
     int pressed_ms = 0;
-    uint32_t ping_no = 0;
     for (;;) {
-        /* PRG button: send a test broadcast (handy for range tests without a phone) */
         if (gpio_get_level(BOARD_BUTTON_PRG) == 0) {
             pressed_ms += 20;
-            if (pressed_ms == 60) {
-                char name[PKT_NAME_MAX + 1], text[96];
-                snprintf(name, sizeof(name), "Node-%s", g_app.short_id);
-                snprintf(text, sizeof(text), "Test #%" PRIu32 " from %s (PRG button)", ++ping_no, g_app.ssid);
-                esp_err_t e = chat_send(name, text, NULL);
-                ESP_LOGI(TAG, "PRG button -> test message: %s", e == ESP_OK ? "queued" : esp_err_to_name(e));
+            if (pressed_ms == HOLD_MS) {
+                hold_action(page);
                 next_draw = 0;
             }
         } else {
+            if (pressed_ms >= 40 && pressed_ms < HOLD_MS) {
+                page = (page + 1) % PAGES;
+                next_draw = 0;
+            }
             pressed_ms = 0;
         }
 
         int64_t now = esp_timer_get_time() / 1000;
-        if (now >= next_draw) {
-            draw_screen(oled_ok);
-            next_draw = now + 1000;
+        if (oled_ok && now >= next_draw) {
+            next_draw = now + (draw_screen(page) ? 300 : 1000);
         }
         vTaskDelay(pdMS_TO_TICKS(20));
     }

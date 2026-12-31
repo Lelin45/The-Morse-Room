@@ -4,6 +4,9 @@ Offline group chat with no internet, no server and no app. Each board runs its o
 Wi-Fi hotspot and serves a chat page. When someone sends a message, the board broadcasts
 it over LoRa, and every other board in range shows it on its own page.
 
+Two boards can also talk in **real Morse code**: plain radio beeps instead of LoRa packets.
+See [Morse mode](#morse-mode).
+
 ```
  Phone ──Wi-Fi──► Board A ════ LoRa 866 MHz ════► Board B ──Wi-Fi──► Phone
 (browser)        (AP + web page)       ║          (AP + web page)   (browser)
@@ -43,7 +46,7 @@ Pin map ([main/board.h](main/board.h)):
   Its control pins differ between hardware sub-revisions, and this firmware does not drive
   them. If the firmware sees anything other than 8 MB of flash (the V4 has 16 MB), it prints a warning.
 - If the SX1262 does not answer at start-up, the log shows `SX1262 not detected` and the
-  OLED shows `ERR`. Wi-Fi and the web page keep working, and the firmware retries the
+  OLED shows `ERROR`. Wi-Fi and the web page keep working, and the firmware retries the
   radio every 5 s.
 
 > ⚠️ **Always attach the LoRa antenna before powering the board.** Transmitting without an
@@ -58,10 +61,11 @@ Pin map ([main/board.h](main/board.h)):
 
 | Task | Where | What it does |
 |---|---|---|
-| **radio** ([chat.c](main/chat.c)) | core 1, priority 6 | The *only* code that touches the SX1262: receive, transmit, listen-before-talk, ACKs, retries, HELLO beacons, duplicate filter, changes of the LoRa settings |
-| **httpd** ([web.c](main/web.c)) | ESP-IDF HTTP server | Serves the page, `/api/poll`, `/api/send` and `/api/lora`. Never touches the radio; it only queues messages and requests, and reads the message store |
+| **radio** ([chat.c](main/chat.c), [morse.c](main/morse.c)) | core 1, priority 6 | The *only* code that touches the SX1262: receive, transmit, listen-before-talk, ACKs, retries, HELLO beacons, duplicate filter, changes of the LoRa settings. In Morse mode: reads the signal strength every millisecond and sends beeps |
+| **morse** ([morse.c](main/morse.c)) | core 0, priority 2 | Turns recorded beeps into text (Morse mode only) |
+| **httpd** ([web.c](main/web.c)) | ESP-IDF HTTP server | Serves the page, `/api/poll`, `/api/send`, `/api/lora`, `/api/mode` and `/api/morse`. Never touches the radio; it only queues messages and requests, and reads the message store |
 | **dns** ([dns_server.c](main/dns_server.c)) | own task | Captive portal: every DNS name resolves to 192.168.4.1, so phones open the chat page on their own |
-| **main** ([main.c](main/main.c)) | app_main loop | OLED refresh every 1 s, PRG button (sends a test message) |
+| **main** ([main.c](main/main.c)) | app_main loop | OLED pages, PRG button (press: next page, hold: action of the page) |
 | Wi-Fi / lwIP | core 0 | ESP-IDF |
 
 **Why Wi-Fi and LoRa don't block each other.** The radio task sleeps until one of three
@@ -159,6 +163,37 @@ CANCEL returns by itself after a timeout. Nothing is saved before step 3, so a p
 between also leads back to the old settings. Chat messages written during a change wait and
 go out afterwards. If two boards start a change at the same time, the higher node ID wins.
 
+### Morse mode
+
+The radio sends an unmodulated carrier that is switched on and off, and the other board
+listens to how strong the signal is on that frequency. No LoRa is involved.
+
+- **The speed is fixed** at 15 words per minute (dot 80 ms, dash 240 ms) and cannot be
+  changed. Both boards know the timing exactly, which makes weak beeps readable.
+- **Every message is sent twice.** The receiver adds both copies together before it decides
+  what they say. A letter without a clear winner is shown as `?`.
+- **Noise.** The receiver measures the noise all the time, averages over whole dots, and only
+  listens to a slice of 4.8, 9.7 or 19.5 kHz. The narrower the slice, the less noise.
+- **Tuning.** Two radios never agree exactly on what 866 MHz is; they can be a few kHz apart.
+  With the 4.8 kHz slice the other board may fall outside. *Send a long beep* on one board and
+  *Find the long beep* on the other measures the difference and corrects for it.
+- **Channels.** Five channels, 100 kHz apart, around the configured frequency (channel 3).
+  *Check noise* shows how noisy each one is. Both boards must use the same one.
+- There are **no receipts and no names** in Morse mode, one message is at most 60 characters
+  (about 40 s) per copy, and a board cannot listen while it is sending. It waits with sending
+  while it hears beeps.
+- A board in LoRa mode and a board in Morse mode do not hear each other.
+
+What it has been tested with so far: the decoder and the mode logic run against a simulated
+radio with noise. There the text is still right when the beeps are as weak as the noise.
+Real range has to be measured outdoors.
+
+### Locations
+
+A message that contains coordinates, such as `LOC 27.7172 85.3240` or `27.7172, 85.3240`
+(at least 3 decimals), is remembered as the sender's location and shown on the OLED and at the
+top of the page. In Morse mode this only happens if both copies agree on every single digit.
+
 ### Source files
 
 | File | Purpose |
@@ -169,12 +204,17 @@ go out afterwards. If two boards start a change at the same time, the higher nod
 | [main/packet.c](main/packet.c) | Packet encode/decode, CRC, UTF-8 validation |
 | [main/chat.c](main/chat.c) | Radio task: TX/RX, ACK/retry, duplicate filter, peers, change of the LoRa settings |
 | [main/lora_params.c](main/lora_params.c) | Valid SF / bandwidth combinations, airtime, sensitivity and range estimate |
-| [main/settings.c](main/settings.c) | Saves the LoRa settings in flash (NVS) |
+| [main/morse.c](main/morse.c) | Morse mode: sending, listening, tuning, noise check |
+| [main/morse_rx.c](main/morse_rx.c) | Finds messages in the signal strength and decodes them (no hardware access) |
+| [main/morse_code.c](main/morse_code.c) | Morse table, text to beeps, typed dots and dashes to text |
+| [main/led.c](main/led.c) | White LED: follows the radio, blinks received messages in Morse |
+| [main/location.c](main/location.c) | Finds coordinates in a message |
+| [main/settings.c](main/settings.c) | Saves mode, LoRa and Morse settings in flash (NVS) |
 | [main/msg_store.c](main/msg_store.c) | Last 60 messages in RAM, with change counter for incremental polling |
 | [main/web.c](main/web.c) | HTTP server and JSON API |
 | [main/dns_server.c](main/dns_server.c) | Captive-portal DNS |
 | [main/oled.c](main/oled.c) | SSD1306 driver |
-| [main/www/index.html](main/www/index.html) | The chat page (one ~23 KB file, no external resources, embedded in the firmware) |
+| [main/www/index.html](main/www/index.html) | The chat page (one ~38 KB file, no external resources, embedded in the firmware) |
 | [main/Kconfig.projbuild](main/Kconfig.projbuild) | Options shown in menuconfig |
 
 The project uses only ESP-IDF components; there are no third-party libraries.
@@ -205,7 +245,7 @@ ID from its MAC address, so no per-board configuration is needed.
 
 ### Option A: VS Code buttons
 
-1. **File → Open Folder…** and open this `LoRA` folder (the one that contains `CMakeLists.txt`).
+1. **File → Open Folder…** and open this `lora-chat` folder (the one that contains `CMakeLists.txt`).
 2. `Ctrl+Shift+P` → **ESP-IDF: Set Espressif Device Target** → **esp32s3**. If the
    extension asks for an OpenOCD configuration, any choice works; it isn't used for flashing.
 3. `Ctrl+Shift+P` → **ESP-IDF: Select Flash Method** → **UART**.
@@ -227,7 +267,7 @@ window gives *"The term 'idf.py' is not recognized"*. Use one of these:
 - In any PowerShell window, activate it first:
   ```powershell
   Set-ExecutionPolicy -Scope Process Bypass -Force
-  . C:\Espressif\tools\Microsoft.v5.5.7.PowerShell_profile.ps1
+  . C:\Espressif\tools\Microsoft.v6.1.1.PowerShell_profile.ps1
   ```
 
 Then run:
@@ -284,16 +324,23 @@ figures at boot.
 
 ### Spreading factor and bandwidth on the web page
 
-Tap the button in the page header that shows the active settings (e.g. **SF9 · 125 kHz**).
-The panel lists all 24 combinations with their estimated range. Pick one and tap
-**Apply and save**:
+Tap the button in the page header that shows the active setting (e.g. **Fast**). There are three
+ready-made choices, and **Advanced** lists all 24 combinations with their estimated range:
+
+| | Setting | Estimated range | Short message |
+|---|---|---|---|
+| **Fast** | SF9 / 125 kHz | 3.7 km | 0.5 s |
+| **Normal** | SF11 / 125 kHz | 4.9 km | 1.9 s |
+| **Far** | SF12 / 62.5 kHz | 6.7 km | 6.8 s |
+
+Pick one and tap the button at the bottom:
 
 - **Also switch the boards nearby** (ticked by default) moves all boards heard recently
   together, or none of them (see [section 2](#changing-the-lora-settings-on-several-boards)).
   At SF9 / 125 kHz this takes about 15 s; from the slowest settings up to 2 minutes.
 - Unticked, only this board changes. It then no longer hears the others until they are set
   to the same values on their own pages.
-- **Active now** shows what the radio is really running. "Last transmission: … measured,
+- **Now** shows what the radio is really running. "Last transmission: … measured,
   … expected" compares the time the radio needed with the calculated airtime. The two only
   agree (within a few ms) if the SF and bandwidth were actually applied.
 
@@ -336,16 +383,25 @@ estimated range, while one SF step adds about 15 %.
 ## 6. Using it
 
 1. Power the board (USB or a LiPo battery), with the antenna attached.
-2. The OLED shows:
+2. The OLED has two pages. **Press PRG** to go to the other one:
    ```
-   LoRaChat-1A2B   LoRa     ← Wi-Fi name, radio state (LoRa / TX / SYNC / ERR)
-   Pass: lorachat           ← Wi-Fi password
-   http://192.168.4.1       ← chat page
-   866.000 SF9 BW125        ← LoRa settings in use
-   TX3   RX5    Ph1         ← packets sent / received, phones connected
-   Peers 2  -71dBm          ← other boards heard, last signal strength
-   Alice: hello             ← last message
+   1A2B LoRa    Peers 2     Wi-Fi: 1 phone
+   Sam: WHERE ARE YOU       LoRaChat-1A2B          ← Wi-Fi name
+                            Pass: lorachat         ← Wi-Fi password
+   Sam: OK                  http://192.168.4.1     ← chat page
+   Sam's location:
+   27.7172, 85.3240         866.000 SF9 BW125
+   3 min ago                TX3    RX5
+   Signal -71dBm            Hold: switch to Morse
    ```
+   The first page shows the last two messages received (newest first) and the last location
+   somebody sent. The word at the top is LoRa, MORSE, SEND, SYNC or ERROR.
+
+   **Hold PRG for 2 seconds:** on the first page this sends a test message, on the Wi-Fi page it
+   switches the board between LoRa and Morse.
+
+   The white LED blinks the beginning of a received message in Morse. In Morse mode it follows
+   the beeps as they come in.
 3. On the phone, join that Wi-Fi network with that password. Most phones then pop up a
    "Sign in to network" page, which *is* the chat. You can also open a browser and type
    **`http://192.168.4.1`**. Type the `http://` yourself, because `https://` will not work.
@@ -356,8 +412,8 @@ estimated range, while one SF step adds about 15 %.
 - **Header:** a green dot means the radio is OK, followed by how many boards are nearby.
   Tap **Status** to see packet counters, signal strength, and the list of nearby boards
   with their RSSI.
-- **LoRa settings button** in the header: shows the active SF and bandwidth. Tap it to change
-  them (see [section 5](#spreading-factor-and-bandwidth-on-the-web-page)).
+- **Settings button** in the header (*Fast*, *Morse · Ch 3*, …): switch between LoRa and Morse,
+  and change the settings of either (see [section 5](#spreading-factor-and-bandwidth-on-the-web-page)).
 - **Your board's messages** appear on the right as *this device*, together with their
   delivery state: *Queued → Sending… → Sent · waiting for ACK → ✓✓ Received by N devices*,
   or *Sent · no ACK received*.
@@ -375,23 +431,26 @@ each board if you can.
 
 | # | Test | How | Expected result |
 |---|---|---|---|
-| 1 | Boot | Power a board with its monitor open | Log shows `SX1262 detected`, `configured: 866.000 MHz, SF9 …`, `radio ready - listening`, `Wi-Fi AP "LoRaChat-…"`, `web server running`. OLED shows the SSID with **LoRa** (not ERR) |
+| 1 | Boot | Power a board with its monitor open | Log shows `SX1262 detected`, `configured: 866.000 MHz, SF9 …`, `radio ready - listening`, `Wi-Fi AP "LoRaChat-…"`, `web server running`. OLED shows **LoRa** (not ERROR) |
 | 2 | Discovery | Power a second board | Within ~10 s, on **both** boards: log `new peer …`, OLED `Peers 1`, page header "1 device nearby". The older board's log shows `TX HELLO … [reply]` |
 | 3 | A → B | Phone 1 on A's Wi-Fi, phone 2 on B's Wi-Fi; send from phone 1 | Message appears on phone 2 within ~2 s as `Name · #<A's ID>`. On phone 1 it turns **✓✓ Received by 1 device** |
 | 4 | B → A | Reply from phone 2 | Same as test 3, in the other direction |
 | 5 | Three boards | Add board C, wait for `Peers 2`, send from any board | Shows on both other boards. Sender shows **✓✓ Received by 2 devices** |
-| 6 | No phone | Press **PRG** on a board | `Test #1 from LoRaChat-… (PRG button)` appears on every board |
+| 6 | No phone | Hold **PRG** for 2 seconds on a board (first OLED page) | `Test #1 from LoRaChat-… (PRG button)` appears on every board |
 | 7 | Retry and duplicates | Unplug board C, then within 3 minutes send from A | A's log shows `1 known device(s) have not ACKed … retransmitting`. B shows the message **once**, and its log shows `is a duplicate … re-ACK only`. A ends with ✓✓ Received by 1 device. About 3.5 min after C goes quiet, A stops waiting for C |
 | 8 | Nobody listening | One board alone (others off for > 3.5 min); send a message | After 3 tries (~8 s): *Sent · no ACK received* |
 | 9 | Input validation | Try an empty message or more than 200 bytes | Page refuses with a red message, nothing is transmitted. See the `curl` checks below |
-| 10 | Range | Take board B (on a power bank) and a phone outdoors; press PRG on A, or send, every so often | Watch RSSI/SNR on B's received bubbles. At SF9, delivery fails once SNR drops below about −12 dB. Raise the SF or lower the bandwidth on the web page for more range |
+| 10 | Range | Take board B (on a power bank) and a phone outdoors; hold PRG on A, or send, every so often | Watch RSSI/SNR on B's received bubbles. At SF9, delivery fails once SNR drops below about −12 dB. Raise the SF or lower the bandwidth on the web page for more range |
 | 11 | Reboot | Press **RST** on a board while its page is open | The phone rejoins the Wi-Fi by itself after a few seconds. The page notices the reboot and reloads the board's history, which is now empty. The other boards carry on normally |
 | 12 | Several phones | Connect 2 phones to the same board | Both see every message; both can send |
-| 13 | Change the LoRa settings | 3 boards on. On A's page tap the settings button, pick SF10 · 125 kHz, leave the box ticked, apply | A: "2 of 2 confirmed", then "Changed to SF10 · 125 kHz on this board and 2 boards nearby. Saved." All three OLEDs show `SF10 BW125`. Chat works. After the next message or beacon, *Last transmission* measured ≈ expected |
+| 13 | Change the LoRa settings | 3 boards on. On A's page tap the settings button, open *Advanced*, pick SF10 · 125 kHz, leave the box ticked, apply | A: "2 of 2 confirmed", then "Changed to SF10 · 125 kHz on this board and 2 boards nearby. Saved." All three OLEDs show `SF10 BW125` on the Wi-Fi page. Chat works. After the next message or beacon, *Last transmission* measured ≈ expected |
 | 14 | Settings survive a restart | Press **RST** on every board | Log: `saved LoRa settings: SF10, BW 125.0 kHz`. The boards find each other again |
 | 15 | One board missing | Switch C off, within 3 minutes change the settings on A | A: "Nothing changed: 1 of 2 boards nearby did not confirm (#…)". A and B keep chatting on the old settings |
 | 16 | Settings mismatch | Change only A (box unticked) | A and B no longer hear each other. Set B to the same values on its own page: they find each other within seconds |
 | 17 | Range per setting | Repeat test 10 with different settings | Compare with the estimates. Adjust the fade margin in menuconfig if all of them are off in the same direction |
+| 18 | Morse, same room | Boards 1 m or more apart. Switch both to Morse: PRG to the Wi-Fi page, hold 2 s. Then send `HELP` from A's page, or hold PRG on A's first page (`TEST 1`) | B's LED follows the beeps, its page shows the letters while they come in, then the message with *heard twice, both the same* |
+| 19 | Morse, tuning | On A tap *Send a long beep*, on B *Find the long beep*. Then the other way round | "Found it. The other board is +0.75 kHz away" (up to a few kHz). After that 4.8 kHz works too |
+| 20 | Morse, range | Like test 10, once with LoRa **Far** and once with Morse at 4.8 kHz, from the same places | Compare where each one stops working |
 
 **API checks from a laptop.** Connect the laptop to a board's Wi-Fi first.
 
@@ -403,6 +462,9 @@ curl -d "name=Laptop&text=%FF%FE" http://192.168.4.1/api/send            # 400 (
 curl http://192.168.4.1/api/lora                                         # all combinations with estimated range
 curl -d "sf=10&bw=125000&sync=1" http://192.168.4.1/api/lora             # switch all boards nearby; progress: "cfg" in /api/poll
 curl -d "sf=13&bw=125000&sync=1" http://192.168.4.1/api/lora             # 400 (unsupported)
+curl -d "morse=1" http://192.168.4.1/api/mode                            # Morse mode (0 = LoRa); status: "mode" and "mo" in /api/poll
+curl -d "text=... --- ..." http://192.168.4.1/api/send                   # in Morse mode: sends SOS as beeps
+curl -d "do=tune" http://192.168.4.1/api/morse                           # also: tone, scan, stop, untune, channel&v=0..4, width&v=0..2
 ```
 
 ### Example serial log
@@ -452,7 +514,9 @@ Warnings you may see, and what they mean:
 | Boards don't see each other (`Peers 0`) | Check that frequency, SF, bandwidth and sync word are identical on all boards (SF and bandwidth in use are on the OLED and in the page header), that antennas are attached, and that the boards are not right next to each other (keep at least 1 m apart, since a very strong signal can saturate the receiver) |
 | "Nothing changed: … did not confirm" | A board heard in the last minutes is off, out of range, or runs firmware without this feature. Switch it on or wait until it is no longer listed for switching, then try again, or untick the box and set each board on its own page |
 | New menuconfig SF / bandwidth has no effect | Settings applied on the web page win. Change them there, or run `idf.py -p COMx erase-flash` first |
-| OLED shows `ERR` / `SX1262 not detected` | Wrong board version (see [section 1](#1-hardware-which-board-this-is-for)) |
+| Morse: nothing is heard | Both boards must show `MORSE` and the same channel. Start with 9.7 kHz or 19.5 kHz, then tune |
+| Morse: many `?` | The signal is too weak or somebody else is on the channel. Use *Check noise*, another channel, 4.8 kHz after tuning, or raise the antennas |
+| OLED shows `ERROR` / `SX1262 not detected` | Wrong board version (see [section 1](#1-hardware-which-board-this-is-for)) |
 | OLED blank | Check that the OLED option is enabled in menuconfig. The firmware switches on the OLED's power itself (Vext, GPIO36) |
 | `Send queue is full` | More than 6 messages are waiting to go out; wait a moment |
 | No COM port | Install the CP210x driver and try a different cable or USB port |
@@ -475,4 +539,5 @@ Warnings you may see, and what they mean:
   at SF12 / 62.5 kHz two 200-byte messages use up the whole hour.
 - **ACK tracking is limited.** Delivery confirmation tracks up to 12 nearby boards, and a
   message bubble lists up to 6 ACK senders.
+- **Morse mode** has no receipts, no sender names and no protection: anybody can send beeps.
 - **V3 only.** V4 and V1/V2 are not supported (see section 1).

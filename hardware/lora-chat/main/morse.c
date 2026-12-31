@@ -136,7 +136,11 @@ static void publish_rx(void)
         [MORSE_DET_MESSAGE] = MORSE_ST_HEARING, [MORSE_DET_PAUSE] = MORSE_ST_CHECKING,
         [MORSE_DET_STEADY] = MORSE_ST_STEADY,
     };
-    static bool first_done;
+    static bool first_done, learning;
+    if (learning && s_det.state != MORSE_DET_LEARNING) {
+        ESP_LOGI(TAG, "noise %.1f dBm, spread %.2f dB", s_det.noise, s_det.sigma);
+    }
+    learning = s_det.state == MORSE_DET_LEARNING;
     morse_state_t state = map[s_det.state];
     if (s_det.state == MORSE_DET_PAUSE) {
         first_done = true;

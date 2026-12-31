@@ -19,7 +19,7 @@ const codeString = (value) => typeof value === 'string' ? value : value?.morse ?
 const textString = (value) => typeof value === 'string' ? value : value?.text ?? '';
 const isNative = () => document.documentElement.dataset.nativeApp === 'true';
 
-async function playCode(player, raw, settings, isCurrent) {
+export async function playCode(player, raw, settings, isCurrent) {
   const timing = getTiming(settings);
   const words = normalizeRadioMorse(raw).split(' / ').filter(Boolean);
   await player.prepare();

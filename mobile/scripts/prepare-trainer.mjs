@@ -17,7 +17,7 @@ const text = async (name) => (await readFile(resolve(root, name), 'utf8')).repla
 // Metro stays inside the mobile project. Generate its copy from the same public
 // normalizer used by the web trainer instead of maintaining separate rules.
 await writeFile(resolve(generated, 'audio-settings.js'), await text('audio-settings.js'));
-const styleNames = ['styles.css', 'chat.css', 'practice.css', 'radio.css'];
+const styleNames = ['styles.css', 'chat.css', 'practice.css', 'radio.css', 'board.css'];
 const css = (await Promise.all(styleNames.map(text))).join('\n');
 const images = await Promise.all(['google-signin-light.png', 'google-signin-dark.png'].map(async (name) => ({
   name, data: `data:image/png;base64,${(await readFile(resolve(root, name))).toString('base64')}`,
@@ -34,8 +34,9 @@ html = html.replace('<html lang="en">', '<html lang="en" data-native-app="true">
   .replace(/<link\b[^>]*rel=["']stylesheet["'][^>]*>\s*/gi, '')
   .replace(/<script\b[^>]*type=["']module["'][^>]*>[\s\S]*?<\/script>\s*/gi, '')
   .replace(/<title>[\s\S]*?<\/title>/i, '<title>Morse Room: Learn &amp; Chat</title>')
-  .replace('</head>', `<style>${css.replaceAll('</style', '<\\/style')}</style>\n</head>`)
-  .replace('</body>', `<script>${javascript.replaceAll('</script', '<\\/script')}</script>\n</body>`);
+  .replace('</head>', () => `<style>${css.replaceAll('</style', '<\\/style')}</style>\n</head>`)
+  // A function, because "$&" in the shortened code would otherwise be replaced as well.
+  .replace('</body>', () => `<script>${javascript.replaceAll('</script', '<\\/script')}</script>\n</body>`);
 for (const image of images) html = html.replaceAll(image.name, image.data);
 if (/<script\b[^>]*\bsrc=/i.test(html) || /<link\b[^>]*rel=["']stylesheet/i.test(html)) {
   throw new Error('The trainer still contains a network script or stylesheet.');

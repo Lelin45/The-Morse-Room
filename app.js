@@ -12,6 +12,7 @@ import { createChatRoom } from './chat.js';
 import { LearningProgressSync } from './learning-progress.js';
 import { AUDIO_SETTINGS_KEY, restoreAudioSettings, effectiveAudio } from './audio-settings.js';
 import { createRadioRoom, createCallsigns } from './radio.js';
+import { createBoardRoom } from './board.js';
 
 const $ = (selector) => document.querySelector(selector);
 const mobileViewport = matchMedia('(max-width: 760px)');
@@ -57,6 +58,8 @@ const progressSync = new LearningProgressSync({
 const progress = progressSync.progress;
 let advancedMode = readStorage('morse-room-advanced', false) === true;
 let mode = advancedMode ? 'radio' : 'learn';
+let radioDevice = readStorage('morse-room-radio-device', 'board') === 'pixie' ? 'pixie' : 'board';
+const activeRadio = () => radioDevice === 'board' ? boardRoom : radioRoom;
 let runId = 0;
 let tutorialBusy = false;
 let tutorialCharacter = '';
@@ -180,7 +183,7 @@ function activeSound() {
 
 for (const preset of ['default', 'custom']) {
   $(`#audio-${preset}`).addEventListener('click', () => {
-    chatRoom.stopAudio(); radioRoom.stopAudio(); callsignRoom.stopAudio();
+    chatRoom.stopAudio(); radioRoom.stopAudio(); boardRoom.stopAudio(); callsignRoom.stopAudio();
     audioSettings.mode = preset; syncSound();
   });
 }
@@ -194,7 +197,7 @@ for (const key of Object.keys(sound)) {
     target[key] = clamp(input.value, Number(input.min), Number(input.max), target[key]);
     target.farnsworth = Math.min(target.farnsworth, target.wpm);
     if (mode === 'chat') chatRoom.stopAudio();
-    if (mode === 'radio') radioRoom.stopAudio();
+    if (mode === 'radio') activeRadio().stopAudio();
     if (mode === 'callsigns') callsignRoom.stopAudio();
     syncSound();
   };
@@ -206,7 +209,7 @@ $('#test-tone').addEventListener('click', async () => {
   if (learn.playing || learn.countdown || tutorialBusy || answerBusy || replayPlayer.isPlaying || ['countdown', 'playing', 'paused'].includes(practice.phase)) return;
   cancelAudio();
   chatRoom.stopAudio();
-  radioRoom.stopAudio(); callsignRoom.stopAudio();
+  radioRoom.stopAudio(); boardRoom.stopAudio(); callsignRoom.stopAudio();
   if (mode === 'radio') await radioRoom.stopReceiving();
   const token = runId;
   toneBusy = true;
@@ -228,7 +231,7 @@ function setMode(nextMode) {
   if (mode === 'practice' && ['countdown', 'playing', 'paused', 'interrupted'].includes(practice.phase)) stopPractice();
   cancelAudio();
   if (mode === 'chat') chatRoom.close();
-  if (mode === 'radio') radioRoom.close();
+  if (mode === 'radio') activeRadio().close();
   if (mode === 'callsigns') callsignRoom.close();
   if (mode === 'learn' && learn.phase === 'practice') learn.audible = false;
   mode = nextMode;
@@ -240,6 +243,15 @@ function setMode(nextMode) {
   render();
 }
 document.querySelectorAll('.mode-button[data-mode]').forEach((element) => element.addEventListener('click', () => setMode(element.dataset.mode)));
+
+$('#radio-device').addEventListener('click', (event) => {
+  const device = event.target.closest('[data-radio-device]')?.dataset.radioDevice;
+  if (!device || device === radioDevice) return;
+  activeRadio().close();
+  radioDevice = device;
+  writeStorage('morse-room-radio-device', device);
+  render();
+});
 
 $('#advanced-mode-toggle').addEventListener('click', () => {
   advancedMode = !advancedMode;
@@ -264,7 +276,9 @@ function render() {
   syncSound();
   $('#chat-panel').hidden = mode !== 'chat';
   $('#setup-panel').hidden = ['chat', 'characters', 'radio', 'callsigns'].includes(mode);
-  $('#radio-panel').hidden = mode !== 'radio';
+  $('#radio-device').hidden = mode !== 'radio';
+  $('#radio-panel').hidden = mode !== 'radio' || radioDevice !== 'pixie';
+  $('#board-panel').hidden = mode !== 'radio' || radioDevice !== 'board';
   $('#callsigns-panel').hidden = mode !== 'callsigns';
   if ($('#characters-panel')) $('#characters-panel').hidden = mode !== 'characters';
   roundPanel.hidden = true;
@@ -277,7 +291,12 @@ function render() {
     $('#view-heading').hidden = true;
     $('.receiver').hidden = true;
     $('.bottom-note').hidden = true;
-    (mode === 'radio' ? radioRoom : callsignRoom).open();
+    $('#radio-device').querySelectorAll('button').forEach((button) => {
+      const selected = button.dataset.radioDevice === radioDevice;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    });
+    (mode === 'radio' ? activeRadio() : callsignRoom).open();
     return;
   }
   if (mode === 'characters') {
@@ -1234,6 +1253,7 @@ const chatRoom = createChatRoom({
   onEnter: () => setMode('chat'), onAudioStart: cancelAudio, getSound: activeSound,
 });
 const radioRoom = createRadioRoom({ panel: $('#radio-panel'), getSound: activeSound, onAudioStart: cancelAudio });
+const boardRoom = createBoardRoom({ panel: $('#board-panel'), getSound: activeSound, onAudioStart: cancelAudio });
 const callsignRoom = createCallsigns({ panel: $('#callsigns-panel'), getSound: activeSound, onAudioStart: cancelAudio });
 const chatParameters = new URL(location.href).searchParams;
 if (chatParameters.has('chat') || chatParameters.has('join')) mode = 'chat';
@@ -1258,6 +1278,7 @@ window.addEventListener('morse-native-background', () => {
   }
   chatRoom.stopAudio();
   radioRoom.stopAudio();
+  boardRoom.stopAudio();
   callsignRoom.stopAudio();
   stopAnswerAudio();
   stopReplay();

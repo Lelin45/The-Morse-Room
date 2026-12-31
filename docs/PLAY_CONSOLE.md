@@ -29,7 +29,7 @@ The server restricts the review account to test users, requests and groups. It c
 
 ## Data safety answers
 
-Complete the form against the submitted build and the published privacy policy. The current trainer has no advertising, analytics SDK, microphone recording, GPS, camera or device contacts access. Morse audio is generated on the device. Chat sends data to Cloudflare over HTTPS.
+Complete the form against the submitted build and the published privacy policy. The app has no advertising, analytics SDK, camera or device contacts access. Microphone audio in Radio mode is processed on the phone and is never recorded or uploaded. Morse audio is generated on the device. Chat sends data to Cloudflare over HTTPS.
 
 | Information | Current use |
 | --- | --- |
@@ -47,6 +47,12 @@ Google's form includes Personal information, User IDs, Messages, Contacts includ
 Firebase Messaging and its Installations dependency handle installation identifiers and technical app information for push delivery. Analytics collection and automatic messaging initialization are disabled; the app obtains a push token after the person enables notifications and signs in to Chat. Message content is fetched from the authenticated app API and is absent from the Firebase push payload. Account-specific native credentials, previews and reply drafts are encrypted on the device. Local-only records are separate from server collection. Verify the SDK disclosures against the final submitted binary. [Firebase Android data disclosure](https://firebase.google.com/docs/android/play-data-disclosure).
 
 Account deletion removes the user's live account, sessions, provider identity, friendships, requests, memberships, authored messages, direct conversations, related reports, notification device registrations, queued delivery jobs and synced lesson progress. Groups with other people transfer ownership and keep those people's messages. D1 recovery history may contain earlier records for up to seven days. Local progress is removed by clearing app storage or uninstalling the app; account lessons can be restored after sign-in until the account is deleted. Sign-out also revokes the current session's notification credentials. A local push token and installation identifier may remain for reuse without an active account association.
+
+### Location, from build 16
+
+Build 16 asks for `ACCESS_COARSE_LOCATION` and `ACCESS_FINE_LOCATION`. Android shows the question only after the person taps **My location** or **How far?** on the LoRa board screen. The app reads the position once, in the foreground. `ACCESS_BACKGROUND_LOCATION` is blocked in the app configuration, so the background location declaration does not apply.
+
+The position never goes to the developer's servers. It leaves the phone only when the person presses Send, over local Wi-Fi to their own board, which transmits it by radio. Google's form does not count data that stays on the device as collected, and it has an exception for a transfer that the person starts and expects. Check both definitions in the current form before answering. The privacy policy describes this use and must be live before the build is submitted.
 
 ## Android notification review
 

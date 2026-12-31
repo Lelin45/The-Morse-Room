@@ -76,6 +76,8 @@ function createShell(initialProof = null, { initialAudio = null, failAudio = fal
     '../generated/trainer-html': { __esModule: true, default: '<html><head></head><body>bundled trainer</body></html>' },
     './Opening': { default: 'opening' },
     './use-chat-notifications': { useChatNotifications: () => notificationBridge },
+    './use-radio-bridge': { useRadioBridge: () => () => false },
+    './use-board-bridge': { useBoardBridge: () => () => false },
     './auth-utils': auth,
     './audio-preferences': audio,
     '../generated/audio-settings': audioRules,

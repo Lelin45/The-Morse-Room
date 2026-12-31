@@ -10,6 +10,8 @@ const publicFiles = new Set([
   '/index.html', '/styles.css', '/app.js', '/audio.js', '/audio-settings.js', '/trainer.js',
   '/learn-session.js', '/learning-progress.js', '/replay.js', '/chat.js', '/chat-codec.js', '/chat.css',
   '/mobile-shell.js', '/mobile-practice-session.js', '/timed-morse.js', '/press-controls.js',
+  '/radio.js', '/radio.css', '/radio-codec.js', '/radio-client.js',
+  '/board.js', '/board.css', '/board-codec.js', '/board-client.js',
   '/practice.css', '/practice-round-session.js', '/qwerty-keyboard.js', '/real-word-bank.js',
   '/privacy.html', '/terms.html', '/delete-account.html', '/delete-account.js',
   '/google-signin-light.png', '/google-signin-dark.png',

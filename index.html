@@ -22,6 +22,7 @@
   <link rel="stylesheet" href="chat.css">
   <link rel="stylesheet" href="practice.css">
   <link rel="stylesheet" href="radio.css">
+  <link rel="stylesheet" href="board.css">
   <script type="module" src="app.js"></script>
   <script type="module" src="mobile-shell.js"></script>
 </head>
@@ -61,7 +62,7 @@
       <div class="sidebar-section-label">YOUR WORKSPACE</div>
       <nav class="mode-nav" aria-label="Training mode">
         <button class="mode-button active" data-mode="learn"><svg><use href="#i-book"/></svg><span>Learn<small>One step at a time</small></span><span class="nav-dot"></span></button>
-        <button class="mode-button" data-mode="radio" hidden><svg aria-hidden="true"><use href="#i-radio"/></svg><span>Radio<small>Your Pixie station</small></span><span class="nav-dot"></span></button>
+        <button class="mode-button" data-mode="radio" hidden><svg aria-hidden="true"><use href="#i-radio"/></svg><span>Radio<small>LoRa board or Pixie</small></span><span class="nav-dot"></span></button>
         <button class="mode-button" data-mode="practice"><svg><use href="#i-headphones"/></svg><span>Practice<small>Find your rhythm</small></span><span class="nav-dot"></span></button>
         <button class="mode-button mobile-characters-tab" data-mode="characters" aria-label="Codes: letters and numbers"><svg aria-hidden="true"><use href="#i-keyboard"/></svg><span>Codes</span><span class="nav-dot"></span></button>
         <button class="mode-button" data-mode="callsigns" hidden><svg aria-hidden="true"><use href="#i-user"/></svg><span>Callsigns<small>Your stations</small></span><span class="nav-dot"></span></button>
@@ -77,7 +78,7 @@
         <div class="setting"><label for="volume-number">Volume</label><div class="setting-value"><input id="volume-number" type="number" min="0" max="100" step="1" aria-label="Volume percentage"><span>%</span></div><input id="volume-range" type="range" min="0" max="100" step="1" aria-label="Volume slider"></div>
       </div>
       <button id="test-tone" class="button tone-test"><svg><use href="#i-volume"/></svg>Test your sound</button>
-      <div class="advanced-setting"><div><strong>Advanced mode</strong><small>Radio and callsigns</small></div><button id="advanced-mode-toggle" type="button" role="switch" aria-checked="false" aria-label="Advanced mode"><span></span></button></div>
+      <div class="advanced-setting"><div><strong>Advanced mode</strong><small>LoRa board, radio and callsigns</small></div><button id="advanced-mode-toggle" type="button" role="switch" aria-checked="false" aria-label="Advanced mode"><span></span></button></div>
       </section>
       <div class="sidebar-footer"><span class="receiving-dot"></span>Morse practice<small>Your progress stays in this browser.</small><small class="chat-footer-links"><a href="privacy.html">Privacy</a><span> · </span><a href="terms.html">Chat terms</a></small></div>
     </aside>
@@ -85,6 +86,8 @@
       <div class="mobile-audio-access"><span id="mobile-audio-summary">18 WPM · 12 Farnsworth</span></div>
       <section id="characters-panel" aria-label="Morse characters" hidden></section>
       <section id="chat-panel" aria-label="Morse Chat Room" hidden></section>
+      <div id="radio-device" class="segmented" role="group" aria-label="Your radio" hidden><button type="button" data-radio-device="board">LoRa board</button><button type="button" data-radio-device="pixie">S-Pixie</button></div>
+      <section id="board-panel" aria-label="LoRa board" hidden></section>
       <section id="radio-panel" aria-label="Radio communication" hidden></section>
       <section id="callsigns-panel" aria-label="Station callsigns" hidden></section>
       <div id="view-heading" class="view-heading"></div>

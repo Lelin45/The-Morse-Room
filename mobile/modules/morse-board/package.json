@@ -1,0 +1,6 @@
+{
+  "name": "morse-board",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Connection to the LoRa board over the board's own Wi-Fi network"
+}

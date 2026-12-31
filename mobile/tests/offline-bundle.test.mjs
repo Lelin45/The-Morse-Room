@@ -1,3 +1,4 @@
+import { Script } from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -36,6 +37,14 @@ test('bundled trainer contains its complete local code and styling, without serv
   assert(manifest.modules.includes('/real-word-bank.js'));
   assert(manifest.modules.every((value) => !/\.env|\/server\/|\/node_modules\//.test(value)));
   for (const name of ['CLOUDFLARE_API_TOKEN', 'GOOGLE_CLIENT_SECRET', 'EXPO_TOKEN', 'PLAY_REVIEW_PASSWORD']) assert(!html.includes(name));
+});
+
+test('the scripts inside the bundled page are complete and can run', async () => {
+  const { default: html } = await import('../generated/trainer-html.js');
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+  assert.equal(scripts.length, 2);
+  for (const script of scripts) assert.doesNotThrow(() => new Script(script));
+  assert.equal(html.split('</body>').length, 2, 'The page ends only once.');
 });
 
 test('WELCOME audio uses shared Morse definitions and 24 WPM with silent lead and smooth marks', async () => {

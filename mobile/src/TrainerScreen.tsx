@@ -16,6 +16,7 @@ import { AUDIO_PREFERENCES_KEY, readAudioPreferences, withAudioPreferences, crea
 import { effectiveAudio } from '../generated/audio-settings';
 import { nativeNotifications } from './notifications-native';
 import { useRadioBridge } from './use-radio-bridge';
+import { useBoardBridge } from './use-board-bridge';
 
 void SplashScreen.preventAutoHideAsync().catch(() => { /* A development shell may already be visible. */ });
 WebBrowser.maybeCompleteAuthSession();
@@ -27,6 +28,7 @@ type Pending = NonNullable<ReturnType<typeof readPendingAuth>>;
 export default function TrainerScreen() {
   const webview = useRef<WebView>(null);
   const handleRadioMessage = useRadioBridge(webview);
+  const handleBoardMessage = useBoardBridge(webview);
   const ready = useRef(false);
   const pending = useRef<Pending | null>(null);
   const exchangeRunning = useRef(false);
@@ -169,7 +171,7 @@ export default function TrainerScreen() {
     if (event.nativeEvent.data.length > 16384) return;
     try {
       const value = JSON.parse(event.nativeEvent.data);
-      if (handleRadioMessage(value)) return;
+      if (handleRadioMessage(value) || handleBoardMessage(value)) return;
       if (event.nativeEvent.data.length > 2048) return;
       if (handleNotificationMessage(value)) return;
       if (value.type === 'audio-settings') {
@@ -211,7 +213,7 @@ export default function TrainerScreen() {
         if (value.handled !== true) BackHandler.exitApp();
       }
     } catch { /* Discard unrecognized bridge messages. */ }
-  }, [flushExchange, signIn, handleNotificationMessage, clearNotificationAccount, handleRadioMessage]);
+  }, [flushExchange, signIn, handleNotificationMessage, clearNotificationAccount, handleRadioMessage, handleBoardMessage]);
 
   const openBrowser = useCallback((url: string) => {
     void (url.startsWith('mailto:') ? Linking.openURL(url) : WebBrowser.openBrowserAsync(url))

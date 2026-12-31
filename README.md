@@ -135,6 +135,16 @@ S-Pixie transmission requires an external isolated **MR1 USB keyer**, not an ord
 
 The 7.023 MHz Pixie has no USB or Bluetooth built in. USB-C phones such as the OnePlus Nord 2T need an audio adapter with a microphone/line **input**; output-only headphone dongles cannot receive radio audio. A compatible hub can connect audio and keying interfaces together. See the [hardware guide and Raspberry Pi Pico reference firmware](hardware/pixie-keyer/README.md) before choosing or connecting adapters. Wireless keying and other radio-control protocols are not included in this first version. Hardware communication is available in the Android build, while the website can show setup guidance and manage local callsigns.
 
+### LoRa board
+
+**Radio > LoRa board** controls a Heltec WiFi LoRa 32 V3 running the [LoRa chat firmware](hardware/lora-chat/README.md). Type a message or tap it in Morse, and the board sends it as real radio beeps. The other board hears the short and long beeps, and its phone shows the Morse and the text and plays the sound. The speed is fixed at 15 WPM on both sides, so the boards always understand each other. A switch changes the board to normal LoRa text.
+
+- **Connect** joins the board's own Wi-Fi for this app only, so the phone keeps its internet. Android 10 or newer is needed for this; on older phones, join the board's Wi-Fi by hand first.
+- **My location** fills in the phone's coordinates. They are sent only after pressing Send. A received location shows as a card with its distance and direction, and on the board's display.
+- **Board settings** has the channel, the listening width (4.8, 9.7 or 19.5 kHz), a noise check and the tool that matches the frequency of two boards.
+
+Radio messages are not encrypted. The website explains the screen, but connecting works only in the Android app. The board's own page at `http://192.168.4.1` works in any browser.
+
 Android chat notifications use Firebase Cloud Messaging with a separate Cloudflare Worker. They offer Show text, Listen, and Text or Morse replies directly in the notification. See [notification setup](docs/NOTIFICATIONS_SETUP.md) for the Firebase files, private Worker binding and build requirements. Chat data stays in the existing D1 database.
 
 Signing in also syncs completed lessons and best scores between the website and Android app. Reinstalling the app restores that account's lessons after sign-in. Guest practice stays local, and offline account progress syncs when the device reconnects.

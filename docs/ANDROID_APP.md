@@ -39,6 +39,17 @@ node scripts/android-build.mjs production
 
 The build helper loads only the Expo access token from the ignored root `.env`, passes it to EAS CLI as `EXPO_TOKEN`, and queues the selected cloud build. Credentials belong in private files and must not be copied into app config, generated trainer files or `EXPO_PUBLIC_*` variables.
 
+### Building in another Expo account
+
+The cloud build may run in a different Expo account, for example when the free builds of the usual one are used up. The finished app stays the same: the signing key comes from the local files, and `updates.url` keeps pointing at `@lelin455/the-morse-room`, which publishes the updates. `mobile/fingerprint.config.cjs` leaves the account and project out of the runtime fingerprint, so those updates still match.
+
+1. Copy the repository to a temporary folder. Add the private `mobile/credentials.json` and its keystore.
+2. In that copy, change only `owner` and `extra.eas.projectId` in `mobile/app.json`.
+3. In the other project, add the file variable `GOOGLE_SERVICES_JSON` for the build environment, and set the Android version counter to the last build number.
+4. Run the build helper with that account's `EXPO_TOKEN`. Delete the copy afterwards.
+
+Each project counts on its own. After such a build, raise the counter of the usual project too (`eas build:version:set`), because Google Play refuses a number that was used before.
+
 Building an AAB does not publish the app. Store submission, listing content and release review happen separately in Google Play Console.
 
 ## Updates without a new download from Google Play
@@ -63,6 +74,15 @@ The `fingerprint` runtime policy separates updates when native inputs change. Na
 Test a preview update by opening its compatible release build with internet available, then fully closing and reopening the app after the download. Verify the changed feature, saved preferences and offline startup before publishing the production update. Configuring EAS Update does not publish any update automatically.
 
 [EAS Update setup](https://docs.expo.dev/eas-update/getting-started/), [runtime compatibility](https://docs.expo.dev/eas-update/runtime-versions/), [Expo SDK 57 update settings](https://docs.expo.dev/versions/v57.0.0/sdk/updates/).
+
+## LoRa board connection
+
+The LoRa board screen is part of the offline trainer (`board.js`, `board-client.js`, `board-codec.js`). It sends commands to `src/use-board-bridge.ts`, which uses two native parts:
+
+- `modules/morse-board` joins the board's Wi-Fi and sends its web requests. On Android 10 and newer it uses `WifiNetworkSpecifier`, so only this app uses that network. Requests are limited to the board's own API at `192.168.4.1`, which is also the only address allowed without HTTPS.
+- `expo-location` reads the position once after a tap. Background location is blocked.
+
+Both are native changes, so they need build 16 or later. Run the module's tests from `mobile/android` after a prebuild with `gradlew.bat :morse-board:testDebugUnitTest`.
 
 ## Android release optimization
 

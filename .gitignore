@@ -27,6 +27,7 @@ mobile/generated/
 mobile/dist/
 mobile/android/
 mobile/ios/
+mobile/modules/*/android/build/
 mobile/.expo/
 store-listing/fallback-screenshots/
 store-listing/fallback-video/

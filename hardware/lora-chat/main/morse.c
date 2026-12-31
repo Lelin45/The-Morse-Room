@@ -33,6 +33,7 @@ static const char *TAG = "morse";
 #define TUNE_STEPS      33                          /* +/- 8 kHz */
 #define SCAN_MS         1500                        /* per channel */
 #define HEALTH_MS       5000
+#define HOLD_MS         5000                        /* sending waits this long for a signal to turn out to be Morse */
 
 typedef struct {
     uint32_t seq;
@@ -53,7 +54,7 @@ static uint32_t s_node_id;
 static QueueHandle_t s_txq, s_cmdq, s_jobs;
 static SemaphoreHandle_t s_lock;                    /* protects s_st and s_live */
 static morse_status_t s_st;
-static struct { job_t job; bool on; } s_live;       /* message that is coming in right now */
+static struct { job_t job; bool on, morse, sure; } s_live;  /* what is coming in right now; morse: reads like a message */
 static volatile bool s_abort;
 
 /* Written by the radio task only. The decoder reads bins that are already complete. */
@@ -152,6 +153,7 @@ static void publish_rx(void)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (state == MORSE_ST_HEARING && s_st.state != MORSE_ST_HEARING) {
         s_st.live[0] = '\0';
+        s_live.morse = s_live.sure = false;
     }
     s_st.state = state;
     s_st.left_ms = 0;
@@ -244,8 +246,16 @@ static void decode_task(void *arg)
         if (xQueueReceive(s_jobs, &j, pdMS_TO_TICKS(600)) != pdTRUE) {
             bool on;
             LOCKED(on = s_live.on; j = s_live.job);
-            if (on && morse_decode(s_ring, RING_BINS, j.start, j.bins, j.noise, j.sigma, true, &r)) {
-                LOCKED(if (s_live.on) strlcpy(s_st.live, r.text, sizeof(s_st.live)));
+            if (on) {
+                bool ok = morse_decode(s_ring, RING_BINS, j.start, j.bins, j.noise, j.sigma, true, &r);
+                bool sure = ok && r.evidence >= 80 && r.unsure * 4 <= r.letters;
+                LOCKED(if (s_live.on) {
+                    s_live.sure |= sure;            /* stays like this until the message ends */
+                    s_live.morse = ok || s_live.sure;
+                    if (ok) {
+                        strlcpy(s_st.live, r.text, sizeof(s_st.live));
+                    }
+                });
             }
             continue;
         }
@@ -477,6 +487,22 @@ void morse_stop(void)
     led_set(false);
 }
 
+/* Listen before sending: only one board can be on the air. Interference must not hold a message
+ * back, so after a few seconds only something that reads like Morse does. */
+static bool may_send(void)
+{
+    if (s_det.state == MORSE_DET_IDLE || s_det.state == MORSE_DET_STEADY) {
+        return true;
+    }
+    if (s_det.state == MORSE_DET_LEARNING || (s_bins - s_det.start) * MORSE_BIN_MS < HOLD_MS ||
+        uxQueueMessagesWaiting(s_txq) == 0) {
+        return false;
+    }
+    bool morse;
+    LOCKED(morse = s_live.morse);
+    return !morse;
+}
+
 esp_err_t morse_poll(void)
 {
     cmd_t c;
@@ -517,9 +543,8 @@ esp_err_t morse_poll(void)
         return err == ESP_OK ? listen(forget) : err;
     }
 
-    /* Listen before sending: only one board can be on the air */
     tx_t t;
-    if ((s_det.state == MORSE_DET_IDLE || s_det.state == MORSE_DET_STEADY) && xQueueReceive(s_txq, &t, 0) == pdTRUE) {
+    if (may_send() && xQueueReceive(s_txq, &t, 0) == pdTRUE) {
         s_abort = false;
         esp_err_t err = send_text(&t);
         s_next_health_us = esp_timer_get_time() + HEALTH_MS * 1000;

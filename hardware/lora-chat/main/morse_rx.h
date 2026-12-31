@@ -8,6 +8,8 @@
  * Because the sender's timing is fixed and exact, the decoder does not measure how long each
  * beep lasted. It averages over whole units, adds the two copies of the message together and
  * then looks for the text that fits all of it best. Letters without a clear winner become '?'.
+ * Everything far below the beeps counts as silence, so the constant weak interference near a
+ * computer does not disturb a loud message.
  */
 #include <stdbool.h>
 #include <stddef.h>
@@ -38,8 +40,10 @@ typedef struct {
     bool key;                   /* beep right now (for the LED) */
     uint32_t start, end;        /* bin numbers of the message, end is valid after morse_det_push() == true */
     /* private */
-    uint32_t n, last_hit, steady_since;
+    uint32_t n, last_hit, steady_since, onset;
     int learned, fast, steady;
+    float top;                  /* how loud this message is, dBm */
+    bool rising, moved;
     float learn[16];
     float hist[3 * MORSE_UNIT_BINS], raw[MORSE_UNIT_BINS];
     float sum4, sum8, sum24, sumraw, var;

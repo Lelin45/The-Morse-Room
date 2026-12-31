@@ -5,6 +5,8 @@
 #define UB          MORSE_UNIT_BINS
 #define CLIP_DB     20.0f       /* anything stronger counts as "clearly on": fading of strong
                                  * signals and short bursts of interference then do no harm */
+#define LOUD_DB     20.0f       /* what is this far below a loud message is not part of it */
+#define LOUD_BINS   (4 * UB)    /* a signal shorter than this in total does not count as loud */
 #define STEADY_BINS (10 * UB)   /* Morse is never on for longer than 3 units */
 #define STEADY_MAX  (90 * 1000 / MORSE_BIN_MS)
 
@@ -28,7 +30,8 @@ void morse_det_resume(morse_det_t *d)
     memset(d->hist, 0, sizeof(d->hist));
     d->sum4 = d->sum8 = d->sum24 = 0;
     d->steady = 0;
-    d->key = false;
+    d->key = d->rising = d->moved = false;
+    d->top = -200;
     d->last_hit = d->n;
     if (d->state != MORSE_DET_LEARNING) {
         d->state = MORSE_DET_IDLE;
@@ -70,6 +73,40 @@ static void learn(morse_det_t *d, float unit)
     d->state = MORSE_DET_IDLE;
 }
 
+/* Follow how loud the message is. The value climbs slowly, so a short burst of something else
+ * does not hide a weak message. Returns the level below which everything is silence. */
+static float follow_loudness(morse_det_t *d, uint32_t n, float v)
+{
+    if (d->state != MORSE_DET_MESSAGE && d->state != MORSE_DET_PAUSE && d->state != MORSE_DET_STEADY) {
+        d->top = -200;
+        d->rising = d->moved = false;
+        return -200;
+    }
+    if (d->top < d->noise) {
+        d->top = d->noise;
+    }
+    if (v > d->top + 15 && !d->rising) {
+        d->rising = true;
+        d->moved = false;
+        d->onset = n;
+    } else if (v > d->top - 3 && v < d->top + 3) {
+        d->rising = false;
+    }
+    d->top += clampf(v - d->top, 0, 1);
+    float floor_dbm = d->top - LOUD_DB;
+    if (d->rising && !d->moved && floor_dbm > d->noise + 3) {
+        /* Much louder than what was recorded so far: the message starts here */
+        uint32_t back = (MORSE_PRE_UNITS + 3) * UB, start = d->onset > back ? d->onset - back : 0;
+        d->moved = true;
+        d->steady = 0;
+        d->state = MORSE_DET_MESSAGE;
+        if ((int32_t)(start - d->start) > 0) {
+            d->start = start;
+        }
+    }
+    return floor_dbm;
+}
+
 bool morse_det_push(morse_det_t *d, int16_t cdbm)
 {
     float v = cdbm / 100.0f;
@@ -93,7 +130,8 @@ bool morse_det_push(morse_det_t *d, int16_t cdbm)
         return false;
     }
 
-    float x = clampf(v - d->noise, -CLIP_DB, CLIP_DB);
+    float silent = follow_loudness(d, n, v);
+    float x = clampf(v - fmaxf(d->noise, silent), -CLIP_DB, CLIP_DB);
     unsigned len = 3 * UB, pos = n % len;
     d->sum4 += x - d->hist[(pos + len - UB / 2) % len];
     d->sum8 += x - d->hist[(pos + len - UB) % len];
@@ -139,7 +177,7 @@ bool morse_det_push(morse_det_t *d, int16_t cdbm)
         break;
     case MORSE_DET_MESSAGE:
     case MORSE_DET_PAUSE:
-        d->state = quiet > (MORSE_COPY_GAP - 3) * UB ? MORSE_DET_PAUSE : MORSE_DET_MESSAGE;
+        d->state = quiet > (MORSE_COPY_GAP - 5) * UB ? MORSE_DET_PAUSE : MORSE_DET_MESSAGE;
         if (d->steady > STEADY_BINS) {
             d->state = MORSE_DET_STEADY;
             d->steady_since = n;
@@ -382,6 +420,24 @@ static void sum_up(const float *x, const float *x2, int n)
     }
 }
 
+/* The level that is reached for LOUD_BINS in total */
+static float loudness(const int16_t *ring, size_t ring_len, uint32_t start, size_t nbins)
+{
+    static uint16_t hist[160];                  /* -159..0 dBm */
+    memset(hist, 0, sizeof(hist));
+    for (size_t i = 0; i < nbins; i++) {
+        hist[(int)clampf(-ring[(start + (uint32_t)i) % ring_len] / 100.0f, 0, 159)]++;
+    }
+    int sum = 0;
+    for (int l = 0; l < 160; l++) {
+        sum += hist[l];
+        if (sum >= LOUD_BINS) {
+            return -l - 0.5f;
+        }
+    }
+    return -160;
+}
+
 bool morse_decode(const int16_t *ring, size_t ring_len, uint32_t start, size_t nbins,
                   float noise, float sigma, bool live, morse_result_t *out)
 {
@@ -396,7 +452,8 @@ bool morse_decode(const int16_t *ring, size_t ring_len, uint32_t start, size_t n
     if (n < 5) {
         return false;
     }
-    noise *= 100;
+    const float real_noise = noise;
+    noise = fmaxf(noise, loudness(ring, ring_len, start, nbins) - LOUD_DB) * 100;
 #define BIN(i) (ring[(start + (uint32_t)(i)) % ring_len])
 #define VAL(i) clampf(BIN(i) - noise, -100 * CLIP_DB, 100 * CLIP_DB)
 
@@ -458,7 +515,7 @@ bool morse_decode(const int16_t *ring, size_t ring_len, uint32_t start, size_t n
     }
     var = fmaxf(var, sigma * sigma);
     var = fmaxf(var, 0.25f);
-    float level = 0, raw_off = 0;
+    float level = 0;
     int nlevel = 0;
     for (int k = 0; k < n; k++) {
         s_x[k] = clampf((s_u[k] - (on + off) / 2) * d / var, -LLR_OFF, LLR_ON);
@@ -470,8 +527,7 @@ bool morse_decode(const int16_t *ring, size_t ring_len, uint32_t start, size_t n
         }
     }
     out->level = nlevel ? level / nlevel : 0;
-    raw_off = noise / 100 + off;
-    out->snr = out->level - raw_off;
+    out->snr = out->level - (noise > real_noise * 100 ? real_noise : real_noise + off);
 
     int a = 0, p = 0;
     sum_up(s_x, NULL, n);

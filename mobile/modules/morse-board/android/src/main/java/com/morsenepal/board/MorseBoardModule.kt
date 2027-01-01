@@ -7,15 +7,18 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import expo.modules.kotlin.types.OptimizedRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import kotlin.concurrent.thread
 
+@OptimizedRecord
 class BoardConnectOptions : Record {
   @Field var password: String = ""
 }
 
+@OptimizedRecord
 class BoardRequestOptions : Record {
   @Field var method: String = "GET"
   @Field var path: String = ""

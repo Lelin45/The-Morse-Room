@@ -6,11 +6,14 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import expo.modules.kotlin.types.OptimizedRecord
 
+@OptimizedRecord
 class RadioReceiveOptions : Record {
   @Field var deviceId: Int? = null
 }
 
+@OptimizedRecord
 class RadioTransmitOptions : Record {
   @Field var id: String = ""
   @Field var ditMs: Int = 0

@@ -82,7 +82,7 @@ The LoRa board screen is part of the offline trainer (`board.js`, `board-client.
 - `modules/morse-board` joins the board's Wi-Fi and sends its web requests. On Android 10 and newer it uses `WifiNetworkSpecifier`, so only this app uses that network. Requests are limited to the board's own API at `192.168.4.1`, which is also the only address allowed without HTTPS.
 - `expo-location` reads the position once after a tap. Background location is blocked.
 
-Both are native changes, so they need build 16 or later. Run the module's tests from `mobile/android` after a prebuild with `gradlew.bat :morse-board:testDebugUnitTest`.
+Both are native changes, so they need build 17 or later. Build 16 has the screen, but Connect fails there: its options classes lacked `@OptimizedRecord`, which release optimization needs. `tests/native-records.test.mjs` checks this now. Run the module's tests from `mobile/android` after a prebuild with `gradlew.bat :morse-board:testDebugUnitTest`.
 
 ## Android release optimization
 

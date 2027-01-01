@@ -7,8 +7,11 @@ type BoardMessage = { type?: string; action?: string; requestId?: string; payloa
 
 /** Expo puts the name of the native function in front of the message. */
 const readable = (error: unknown) => {
-  const message = error instanceof Error ? error.message : '';
-  return message.split('→ Caused by: ').pop()?.replace(/^[\w.$]+Exception: /u, '').trim() || 'The board did not answer.';
+  const message = (error instanceof Error ? error.message : '').split('→ Caused by: ').pop()?.trim() ?? '';
+  // An unexpected fault has only a technical name. Keep it, because it helps to find the cause.
+  const fault = /^(?:[\w$]+\.)+([\w$]+)$/u.exec(message);
+  if (fault) return `The app has a problem here (${fault[1]}). Please report it.`;
+  return message.replace(/^[\w.$]+Exception: /u, '').trim() || 'The board did not answer.';
 };
 
 function injectBoardEvent(webview: RefObject<WebView | null>, detail: unknown) {
